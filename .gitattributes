@@ -8,3 +8,6 @@ fixtures/** -text
 *.png binary
 *.mp4 binary
 *.zip binary
+
+# Trap Pack must stay byte-identical to the released archive (judges verify it)
+tests/trap_pack/** -text

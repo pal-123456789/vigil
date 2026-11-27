@@ -1,0 +1,174 @@
+"""Cassette record and replay (MOD-02).
+
+A cassette is the recorded answer to one rendered request. Recording happens only in a live run;
+every other run *replays*, so the model path is reproducible, free and keyless.
+
+Three properties matter:
+
+* **The key is the rendered request, not the call site.** Two different prompts that happen to be
+  textually identical share a cassette, and a prompt that changes even slightly misses. That is the
+  right trade: a prompt edit SHOULD invalidate its recordings rather than silently reuse an answer
+  to a question nobody asked.
+* **A miss is loud, never silent.** A replay with no recording raises :class:`CassetteMiss` naming
+  the nearest match. Quietly falling back to a live call would turn a keyless run into a paid one.
+* **A cassette is provider-agnostic.** It hashes what was rendered, so switching providers does not
+  invalidate the corpus.
+
+Files are JSON Lines, one object per line, each with its own digest so a corrupt line is identified
+rather than trusted.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from vigil.errors import CassetteCorrupt, CassetteMiss
+from vigil.util.canon import canon, sha256_hex
+
+#: Field of the request that participates in the key. Deliberately excludes anything volatile.
+KEY_FIELDS = ("purpose", "model", "messages", "temperature", "max_tokens", "response_format")
+
+
+@dataclass(frozen=True)
+class CassetteKey:
+    """The identity of one recorded exchange."""
+
+    purpose: str
+    model: str
+    rendered: str
+    digest: str
+
+
+def key_for(request: Any) -> CassetteKey:
+    """Derive the key from the request's *content*.
+
+    Only :data:`KEY_FIELDS` participate. A retry counter, a request id or a timestamp must never
+    enter the key, or a replay would miss for a reason that has nothing to do with the prompt.
+    """
+    payload: dict[str, Any] = {}
+    for field in KEY_FIELDS:
+        value = getattr(request, field, None)
+        if value is None and isinstance(request, dict):
+            value = request.get(field)
+        if value is not None:
+            payload[field] = value
+    digest = sha256_hex(canon(payload))
+    return CassetteKey(
+        purpose=str(payload.get("purpose", "")),
+        model=str(payload.get("model", "")),
+        rendered=json.dumps(payload, sort_keys=True)[:200],
+        digest=digest,
+    )
+
+
+class Cassette:
+    """One recorded response, with the digest of its own body."""
+
+    __slots__ = ("digest", "key", "response")
+
+    def __init__(self, key: str, response: dict[str, Any]) -> None:
+        self.key = key
+        self.response = response
+        self.digest = sha256_hex(canon({"k": key, "r": response}))
+
+    def line(self) -> bytes:
+        body = {"k": self.key, "r": self.response, "d": self.digest}
+        return canon(body) + b"\n"
+
+    @classmethod
+    def parse(cls, raw: bytes) -> "Cassette":
+        """Parse one line. A digest mismatch is corruption, not a miss."""
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise CassetteCorrupt("<line>", exc.msg) from exc
+        key = str(obj.get("k", ""))
+        response = obj.get("r", {})
+        expected = str(obj.get("d", ""))
+        cassette = cls(key, response)
+        if expected and expected != cassette.digest:
+            raise CassetteCorrupt(cassette.key, "footer digest does not match the body")
+        return cassette
+
+
+class CassetteStore:
+    """Read and write a cassette directory. Append-only while recording."""
+
+    def __init__(self, root: Path, *, mode: str = "replay") -> None:
+        self.root = Path(root)
+        self.mode = mode
+        self._fh: Any = None
+        self.hits = 0
+        self.misses = 0
+        self.recorded = 0
+
+    # -- file handling ---------------------------------------------------------
+    def path_for(self, purpose: str) -> Path:
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in purpose) or "unknown"
+        return self.root / f"{safe}.jsonl"
+
+    def _load(self) -> dict[str, dict[str, Any]]:
+        index: dict[str, dict[str, Any]] = {}
+        if not self.root.exists():
+            return index
+        for path in sorted(self.root.glob("*.jsonl")):
+            with path.open("rb") as fh:
+                for raw in fh:
+                    if not raw.strip():
+                        continue
+                    cassette = Cassette.parse(raw)
+                    index[cassette.key] = cassette.response
+        return index
+
+    # -- the two operations ----------------------------------------------------
+    def lookup(self, key: CassetteKey) -> dict[str, Any]:
+        """Return the recorded response, or raise :class:`CassetteMiss` naming the nearest key."""
+        index = self._load()
+        hit = index.get(key.digest)
+        if hit is not None:
+            self.hits += 1
+            return hit
+        self.misses += 1
+        nearest = self._nearest(index, key.digest)
+        raise CassetteMiss(key.digest, reason="miss", nearest=nearest)
+
+    def record(self, key: CassetteKey, response: dict[str, Any]) -> None:
+        """Append a response. Only a recording run calls this."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        path = self.path_for(key.purpose)
+        cassette = Cassette(key.digest, response)
+        with path.open("ab") as fh:
+            fh.write(cassette.line())
+        self.recorded += 1
+
+    @staticmethod
+    def _nearest(index: dict[str, dict[str, Any]], digest: str) -> str | None:
+        """The closest key by shared hex prefix. Enough to say "you probably meant this one"."""
+        if not index:
+            return None
+        best: tuple[int, str] | None = None
+        for candidate in index:
+            shared = 0
+            for a, b in zip(candidate, digest, strict=False):
+                if a != b:
+                    break
+                shared += 1
+            if best is None or shared > best[0]:
+                best = (shared, candidate)
+        return best[1] if best and best[0] >= 4 else None
+
+    # -- reporting -------------------------------------------------------------
+    @property
+    def stats(self) -> dict[str, int]:
+        return {"hits": self.hits, "misses": self.misses, "recorded": self.recorded}
+
+    def close(self) -> None:
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+
+
+__all__ = ["KEY_FIELDS", "Cassette", "CassetteKey", "CassetteStore", "key_for"]

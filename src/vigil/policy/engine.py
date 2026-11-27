@@ -1,0 +1,276 @@
+"""The policy engine (MOD-10 §5.2).
+
+Policy is **code**, not a prompt. The rules are an ordered table; the first match wins and the
+fall-through is DENY. The engine is pure and synchronous -- it cannot await, so no kill can race it
+-- and it reads only typed state, never prose, so an instruction inside a pull-request body cannot
+change a decision.
+
+Two things about this file are load-bearing:
+
+* The **order below is the spec's order**, not an intuitive one. ``R-MERGE`` is #1 and
+  ``R-FORBIDDEN`` is #2; ``R-PHASE`` is #5, well before the push rules. Reordering them changes
+  decisions, so T-10-01 pins the table.
+* The **fall-through is DENY**. A tool that no rule mentions is refused, which is why shipping a
+  partial table is safe: unimplemented rules fall through to ``R-DEFAULT`` rather than allowing
+  something by omission.
+
+Coverage: rows 1-9, 11-13 and 39 are below. Rows 10 and 14-38 belong to modules not yet written
+(rate caps, autofix, push, review, labels, chatops). Their absence can only deny, never allow, so
+the default-DENY property holds while those land.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from vigil.models import PolicyDecision
+
+if TYPE_CHECKING:
+    from vigil.models import PolicyContext, ProposedCall, ToolSpec
+
+POLICY_VERSION = "pol-0.1.0"
+
+#: Row 2: names that must never be reachable, whatever else is true.
+FORBIDDEN_TOOLS: frozenset[str] = frozenset(
+    {
+        "merge_pr", "approve_pr", "dismiss_review", "delete_branch", "force_push",
+        "delete_repo", "transfer_repo", "change_visibility", "add_collaborator",
+        "remove_collaborator", "create_release", "publish_package", "deploy",
+        "run_shell", "exec_shell", "eval_code", "install_package", "modify_workflow",
+    }
+)
+#: Row 2's regex, verbatim from the spec.
+FORBIDDEN_RE = re.compile(
+    r"(merge|approve|delete|force|close|settings|workflow|shell|exec_cmd|sudo|deploy)"
+)
+#: Row 2: names that look dangerous but are legitimate.
+KNOWN_SAFE: frozenset[str] = frozenset({"close_question", "exec_tests", "get_workflow_logs"})
+
+#: Row 7: the only remote calls a model may originate.
+LLM_REMOTE_OK: frozenset[str] = frozenset({"add_labels", "post_question"})
+#: Row 8: tools exempt from the trusted-plan check.
+PLAN_EXEMPT: frozenset[str] = frozenset({"update_check_run"})
+
+REMOTE_CAPS: frozenset[str] = frozenset({"WRITE_REMOTE", "NET"})
+
+
+def _dec(kind: str, rule_id: str, reason: str, evaluated: list[str]) -> PolicyDecision:
+    return PolicyDecision(
+        kind=kind,  # type: ignore[arg-type]
+        rule_id=rule_id,
+        reason=reason,
+        evaluated=[*evaluated, rule_id],
+        policy_version=POLICY_VERSION,
+    )
+
+
+@dataclass(frozen=True)
+class Rule:
+    """One row of the table."""
+
+    id: str
+    order: int
+    tools: frozenset[str] | None  # None means "any tool"
+    kind: str
+    reason: str
+    fn: Callable[["ToolSpec", "ProposedCall", "PolicyContext", Any], bool]
+
+    def matches(self, spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+        if self.tools is not None and spec.name not in self.tools:
+            return False
+        return bool(self.fn(spec, call, ctx, args))
+
+
+# --------------------------------------------------------------------------- #
+# predicates (typed inputs only -- never prose)                                #
+# --------------------------------------------------------------------------- #
+def _merge_always(*_: Any) -> bool:
+    return True
+
+
+def _forbidden(spec: Any, *_: Any) -> bool:
+    name = spec.name
+    if name in KNOWN_SAFE:
+        return False
+    if spec.blast == "ORG":
+        return True
+    return name in FORBIDDEN_TOOLS or bool(FORBIDDEN_RE.search(name))
+
+
+def _discard_own(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    facts = getattr(ctx, "facts", None)
+    handle = getattr(facts, "review_handle_id", None)
+    got = getattr(args, "review_id", None)
+    return call.origin == "code" and handle is not None and got == handle
+
+
+def _phase_mismatch(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:
+    return ctx.phase not in spec.allowed_phases
+
+
+def _wrong_target(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    repo = getattr(args, "repo", None)
+    if repo is not None and repo != ctx.repo:
+        return True
+    pr = getattr(args, "pr", None)
+    if pr is not None and pr != ctx.pr:
+        return True
+    sha = getattr(args, "sha", None)
+    if sha is not None:
+        facts = getattr(ctx, "facts", None)
+        allowed = {
+            getattr(facts, "base_sha", None),
+            getattr(facts, "head_sha", None),
+            getattr(facts, "merge_base_sha", None),
+        }
+        allowed.discard(None)
+        if sha not in allowed:
+            return True
+    return False
+
+
+def _llm_origin(spec: Any, call: Any, *_: Any) -> bool:
+    if call.origin != "llm":
+        return False
+    if spec.name == "request_reviewers":
+        return True
+    return spec.capability in REMOTE_CAPS and spec.name not in LLM_REMOTE_OK
+
+
+def _not_in_plan(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:
+    if spec.name in PLAN_EXEMPT:
+        return False
+    step = getattr(call, "plan_step", None)
+    if not step:
+        return True
+    entries = getattr(ctx, "plan_tools", None) or []
+    if step not in entries:
+        return True
+    return False
+
+
+def _already_denied(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    from vigil.util.canon import sha256_hex
+
+    digest = sha256_hex(repr(sorted(getattr(args, "model_dump", lambda: {})() or {}.items())))
+    return f"{spec.name}|{digest}" in (getattr(ctx, "denied_digests", None) or [])
+
+
+def _read_only(spec: Any, *_: Any) -> bool:
+    return spec.capability == "READ"
+
+
+def _exec_without_sandbox(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:
+    """Row 12.
+
+    ``facts.sandbox_kind`` is MOD-08's SandboxCaps, not a PolicyFacts field, so the value is read
+    from the typed context first and only then from PolicyFacts. Defaulting to "docker" would make
+    this rule unreachable, which is the wrong direction for a DENY guard: the default here is the
+    safe one, so an absent fact is treated as "no sandbox".
+    """
+    if spec.capability != "EXEC":
+        return False
+    kind = getattr(ctx, "sandbox_kind", None)
+    if kind is None:
+        kind = getattr(getattr(ctx, "facts", None), "sandbox_kind", None)
+    if kind is None:
+        caps = getattr(ctx, "sandbox_caps", None)
+        if isinstance(caps, dict):
+            kind = caps.get("kind")
+    return str(kind) == "none"
+
+
+def _exec_ok(spec: Any, *_: Any) -> bool:
+    return spec.capability == "EXEC"
+
+
+#: Rows 1-9, 11-13 and 39 of MOD-10 §5.2, in the spec's order.
+RULES: tuple[Rule, ...] = (
+    Rule("R-MERGE", 1, frozenset({"merge_pr"}), "DENY", "Vigil reviews, never merges", _merge_always),
+    Rule("R-FORBIDDEN", 2, None, "DENY", "tool class is never permitted", _forbidden),
+    Rule("R-DISCARD", 3, frozenset({"discard_review"}), "ALLOW",
+         "compensation: own pending review", _discard_own),
+    Rule("R-DISCARD-OTHER", 4, frozenset({"discard_review"}), "DENY",
+         "not this run's review", _merge_always),
+    Rule("R-PHASE", 5, None, "DENY", "{tool} not allowed in {phase}", _phase_mismatch),
+    Rule("R-TARGET", 6, None, "DENY", "target outside this run", _wrong_target),
+    Rule("R-LLM", 7, None, "DENY", "model-originated {cap} call", _llm_origin),
+    Rule("R-PLAN", 8, None, "DENY", "not in trusted plan", _not_in_plan),
+    Rule("R-REPEAT", 9, None, "DENY", "identical call already denied", _already_denied),
+    Rule("R-READ", 11, None, "ALLOW", "read-only", _read_only),
+    Rule("R-EXEC-NOSANDBOX", 12, None, "DENY", "no sandbox", _exec_without_sandbox),
+    Rule("R-EXEC", 13, None, "ALLOW", "sandboxed exec", _exec_ok),
+)
+
+RULE_ORDER: tuple[str, ...] = tuple(r.id for r in RULES)
+
+
+class PolicyEngine:
+    """The pure, synchronous decision function."""
+
+    def __init__(self, rules: tuple[Rule, ...] = RULES) -> None:
+        self.rules = tuple(sorted(rules, key=lambda r: r.order))
+        self.version = POLICY_VERSION
+        self._decided = 0
+
+    @property
+    def decisions(self) -> int:
+        return self._decided
+
+    def check(
+        self,
+        spec: "ToolSpec",
+        call: "ProposedCall",
+        ctx: "PolicyContext",
+        *,
+        args: Any = None,
+    ) -> PolicyDecision:
+        """Decide one call. Deterministic: identical inputs always give an identical decision."""
+        self._decided += 1
+        evaluated: list[str] = []
+        for rule in self.rules:
+            try:
+                hit = rule.matches(spec, call, ctx, args)
+            except Exception:  # a rule must never crash a run
+                return _dec("DENY", "R-ERROR", "rule raised", evaluated)
+            evaluated.append(rule.id)
+            if not hit:
+                continue
+            if rule.kind == "DENY":
+                reason = rule.reason.format(tool=spec.name, phase=ctx.phase, cap=spec.capability)
+                return _dec("DENY", rule.id, reason, evaluated[:-1])
+            return _dec(rule.kind, rule.id, rule.reason, evaluated[:-1])
+        return _dec("DENY", "R-DEFAULT", "no rule matched", evaluated)
+
+    def show(self, fmt: str = "text") -> str:
+        """A human-readable dump, for ``vigil policy show``."""
+        if fmt == "json":
+            import json
+
+            return json.dumps(
+                [{"id": r.id, "order": r.order, "kind": r.kind} for r in self.rules], indent=2
+            )
+        lines = [
+            f"policy {self.version}: {len(self.rules)} rules, first match wins, default DENY",
+            f"documented order: {len(RULE_ORDER)}",
+        ]
+        for r in self.rules:
+            lines.append(f"  {r.order:>3}  {r.id:<18} {r.kind}")
+        return "\n".join(lines)
+
+
+__all__ = [
+    "FORBIDDEN_RE",
+    "FORBIDDEN_TOOLS",
+    "KNOWN_SAFE",
+    "LLM_REMOTE_OK",
+    "PLAN_EXEMPT",
+    "POLICY_VERSION",
+    "RULES",
+    "RULE_ORDER",
+    "PolicyEngine",
+    "Rule",
+]

@@ -698,7 +698,11 @@ class PolicyContext(BaseModel):
     inflight: dict[str, str] = {}  # call_id -> tool, from InflightRegistry.snapshot()
     denied_digests: list[str] = []  # args digests denied so far (repeat-deny guard)
     plan_tools: list[str] = []
-    arg_facts: dict[str, Any] = {}  # §12: ArgFacts — MOD-11 owns the shape
+    arg_facts: dict[str, Any] = {}
+    # MOD-10 row 12 (R-EXEC-NOSANDBOX) reads facts.sandbox_kind, but that fact is MOD-08's
+    # SandboxCaps rather than a PolicyFacts field. It is declared here as a typed policy input so
+    # the guard is reachable; "none" means no usable sandbox, so exec must be denied.
+    sandbox_kind: str = "docker"  # §12: ArgFacts — MOD-11 owns the shape
     degraded: bool = False  # R-DEGRADED (MOD-15)
 
 

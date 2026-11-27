@@ -150,7 +150,7 @@ class Dispatcher:
                     args = None
                 else:
                     # 5. policy (pure and synchronous -- I9)
-                    dec = self.policy.check(spec, call, self.ctx.policy_context())
+                    dec = self.policy.check(spec, call, self.ctx.policy_context(), args=args)
 
             self.ctx.trace.record(
                 "policy_decision",

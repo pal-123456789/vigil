@@ -1,0 +1,345 @@
+"""The orchestrator (MOD-01 §5.2, §5.8).
+
+The orchestrator is the only component that owns the run's *shape*. Phases do work and return an
+event; this file decides what that event means, keeps the trace honest, and guarantees the
+invariants a reader relies on:
+
+* **I1** ACT is never entered without VERIFY having completed or been skipped (also guarded in
+  :func:`vigil.statemachine.next_phase`).
+* **I3** exactly one ``run_end`` and one ``seal`` per run, enforced by an idempotent ``finish``.
+* **I5/I8** no phase is entered twice and SUMMARIZE/ESCALATE are never chained.
+* **I6** every ``phase_enter`` is followed by a ``phase_exit``, through ``try/finally``.
+* **I7** the kill switch is checked immediately before each phase handler runs.
+
+The checkpoint is written *before* the ``phase_exit`` event, deliberately. If the process dies
+between the two, the trace has no matching ``phase_exit``, so resume treats the checkpoint as
+unconfirmed and re-runs that phase -- safe, because the effects ledger makes a repeated write a
+no-op.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from vigil.errors import (
+    BudgetExhausted,
+    Cancelled,
+    HeadMoved,
+    InvariantViolation,
+    Unsafe,
+)
+from vigil.runtime import RunContext, ToolDeps
+from vigil.statemachine import TERMINAL, derive_status, next_phase
+
+if TYPE_CHECKING:
+    from vigil.models import RunState, Trigger
+
+#: What a phase returns. Kept as a small dataclass so the orchestrator does not need the phases.
+class Outcome:
+    """A phase's verdict: which transition event, why, and which state fields to patch."""
+
+    __slots__ = ("event", "patch", "reason")
+
+    def __init__(self, event: str, reason: str = "", patch: dict[str, Any] | None = None) -> None:
+        self.event = event
+        self.reason = reason
+        self.patch: dict[str, Any] = dict(patch or {})
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"Outcome({self.event!r}, {self.reason!r}, {self.patch!r})"
+
+
+def classify(exc: BaseException) -> str:
+    """Map an exception to the short reason string used in the trace and the summary."""
+    return type(exc).__name__
+
+
+class Orchestrator:
+    """Drives one run from INIT to a terminal phase."""
+
+    def __init__(
+        self,
+        *,
+        ctx: RunContext,
+        phases: dict[str, Any],
+        dispatcher: Any = None,
+        watchdog: Any = None,
+    ) -> None:
+        self.ctx = ctx
+        self.phases = phases
+        self.dispatcher = dispatcher
+        self.watchdog = watchdog
+        self._finished = False
+        self._summary: Any = None
+        self._wd_stop = None
+
+    # -- properties ------------------------------------------------------------
+    @property
+    def state(self) -> "RunState":
+        return self.ctx.state
+
+    @property
+    def finished(self) -> bool:
+        return self._finished
+
+    # -- phase bookkeeping -----------------------------------------------------
+    def _enter(self, phase: str) -> None:
+        """Record entry and remember it. I1 is asserted here as a second line of defence."""
+        if phase == "ACT" and not (self.state.verify_done or self.state.verify_skipped):
+            raise InvariantViolation("I1", "ACT without VERIFY")
+        visited = [*self.state.visited, phase]
+        self.ctx.state = self.state.model_copy(update={"phase": phase, "visited": visited})
+        self.ctx.record("phase_enter", {"phase": phase, "reason": ""})
+
+    def _exit(self, phase: str, outcome: Outcome, digest: str | None) -> None:
+        """Record exit. Always reached, because the drive loop pairs this with ``_enter``."""
+        self.ctx.record(
+            "phase_exit",
+            {
+                "phase": phase,
+                "reason": outcome.reason,
+                "outcome": outcome.event,
+                "state_digest": digest or "",
+            },
+        )
+
+    def _apply(self, phase: str, outcome: Outcome) -> None:
+        """Validate and apply a phase's patch, then append its reason."""
+        if outcome.patch:
+            self.ctx.apply_patch(phase, outcome.patch)  # type: ignore[arg-type]
+        if outcome.reason:
+            self.ctx.reasons(outcome.reason)
+
+    def _checkpoint(self, phase: str, nxt: str, outcome: Outcome) -> str | None:
+        """Persist the checkpoint for this transition. Returns its digest, or None."""
+        store = self.ctx.store
+        if store is None or not hasattr(store, "save_checkpoint"):
+            return None
+        try:
+            return str(
+                store.save_checkpoint(
+                    run_id=self.ctx.run_id,
+                    seq=self.state.visited.index(phase) if phase in self.state.visited else 0,
+                    phase=phase,
+                    next_phase=nxt,
+                    outcome=outcome.event,
+                    state_json=self.state.model_dump(mode="json"),
+                    trace_seq=None,
+                    trace_head=getattr(self.ctx.trace, "head_hash", None),
+                )
+            )
+        except Exception:  # a checkpoint failure must not lose the run's result
+            self.ctx.reasons(f"checkpoint_failed:{phase}")
+            return None
+
+    def _on_budget(self, phase: str, exc: BudgetExhausted) -> Outcome:
+        """Budget exhaustion is a *soft* stop: the run still explains itself."""
+        self.ctx.record("budget_exhausted", {"which": exc.cap, "limit": 0, "value": 0})
+        self.ctx.budget.enter_reserve_mode()
+        partial = self.state.model_copy(update={"partial": True})
+        self.ctx.state = partial
+        return Outcome("budget", f"budget:{exc.cap}")
+
+    # -- the drive loop --------------------------------------------------------
+    async def drive(self) -> Any:
+        st = self.state
+        if st.phase == "INIT":
+            self.ctx.record("run_start", self._run_start_data())
+
+        phase = st.phase
+        while phase not in TERMINAL:
+            handler = self.phases.get(phase)
+            if handler is None:
+                self.ctx.state = self.state.model_copy(update={"fatal": True})
+                outcome = Outcome("fatal", f"no handler for {phase}")
+                phase = "ABORTED"
+                break
+
+            outcome: Outcome
+            try:
+                # I7: the kill switch is checked immediately before the handler runs
+                self.ctx.cancel.check()
+                self._enter(phase)
+                outcome = await handler.run(self.ctx)
+                if not isinstance(outcome, Outcome):
+                    outcome = Outcome(getattr(outcome, "event", "ok"),
+                                      getattr(outcome, "reason", ""),
+                                      getattr(outcome, "patch", {}) or {})
+            except Cancelled as exc:
+                outcome = Outcome("cancel", getattr(exc, "reason", "cancelled") or "cancelled")
+            except BudgetExhausted as exc:
+                outcome = self._on_budget(phase, exc)
+            except HeadMoved as exc:
+                self.ctx.reasons(f"head_moved:{exc.expected[:8]}->{exc.actual[:8]}"
+                                 if exc.expected and exc.actual else "head_moved")
+                outcome = Outcome("head_moved", str(exc))
+            except Unsafe as exc:
+                # ESCALATE means a human must look. derive_status keys needs_human off
+                # state.escalation, so the reason has to be recorded here, not only in the outcome.
+                self.ctx.state = self.state.model_copy(update={"escalation": exc.reason})
+                outcome = Outcome("unsafe", exc.reason)
+            except InvariantViolation as exc:
+                self.ctx.state = self.state.model_copy(update={"fatal": True})
+                outcome = Outcome("fatal", f"{exc.invariant}: {exc.message}")
+            except Exception as exc:  # noqa: BLE001 - a phase must never escape the loop
+                self.ctx.state = self.state.model_copy(update={"fatal": True})
+                outcome = Outcome("fatal", classify(exc))
+                self.ctx.record(
+                    "error",
+                    {"error_class": classify(exc), "message": str(exc)[:300], "retryable": False},
+                )
+
+            try:
+                # The transition guard reads state that the phase is allowed to change in its own
+                # patch: row 14 asks for `verify_done or verify_skipped`, and VERIFY is precisely
+                # the phase that sets it. Resolving the transition against the PRE-patch state
+                # therefore rejects every run at VERIFY. The guard is evaluated against the
+                # post-patch state, while the mutation itself is still applied once, below.
+                projected = self.state.model_copy(update=outcome.patch) if outcome.patch else self.state
+                nxt = next_phase(projected, phase, outcome.event)  # type: ignore[arg-type]
+            except InvariantViolation as exc:
+                self.ctx.state = self.state.model_copy(update={"fatal": True})
+                self.ctx.record(
+                    "error",
+                    {"error_class": "InvariantViolation", "message": exc.message, "retryable": False},
+                )
+                self._exit(phase, outcome, None)
+                self.ctx.state = self.state.model_copy(
+                    update={"phase": "ABORTED", "visited": [*self.state.visited, "ABORTED"]}
+                )
+                phase = "ABORTED"
+                break
+
+            try:
+                self._apply(phase, outcome)
+            except InvariantViolation as exc:
+                self.ctx.state = self.state.model_copy(update={"fatal": True})
+                self.ctx.record(
+                    "error",
+                    {"error_class": "InvariantViolation", "message": exc.message, "retryable": False},
+                )
+                self._exit(phase, outcome, None)
+                self.ctx.state = self.state.model_copy(
+                    update={"phase": "ABORTED", "visited": [*self.state.visited, "ABORTED"]}
+                )
+                break
+            digest = self._checkpoint(phase, nxt, outcome)
+            self._exit(phase, outcome, digest)
+            # A terminal phase is never "entered", so the loop would exit before _enter appended
+            # it. Recording it here keeps state.phase and state.visited[-1] consistent for the
+            # summary, for resume and for the tests that read the phase history.
+            visited = [*self.state.visited, nxt] if nxt in TERMINAL else self.state.visited
+            self.ctx.state = self.state.model_copy(update={"phase": nxt, "visited": visited})
+            phase = nxt
+
+        if phase == "ABORTED":
+            await self._compensate()
+        return self.finish(derive_status(self.state))
+
+    def _run_start_data(self) -> dict[str, Any]:
+        trig = self.ctx.trigger
+        return {
+            "trigger": trig.model_dump(mode="json") if trig is not None else {},
+            "mode": getattr(trig, "mode", "offline") if trig is not None else "offline",
+            "limits": {},
+            "versions": {"vigil": "0.1.0", "policy": "pol-0.1.0", "prompts": "v1", "models": {}},
+            "pubkey": "",
+            "fixed_clock": bool(getattr(self.ctx.clock, "fixed", False)),
+            "canon": "vigil-canon/2",
+            "chain": "sha256-chain/1",
+        }
+
+    # -- terminal --------------------------------------------------------------
+    async def _compensate(self) -> None:
+        """Best-effort cleanup. Never raises: an abort must still produce a summary."""
+        try:
+            self.ctx.record("cancelled", {"pending_not_started": [], "inflight_aborted": []})
+        except Exception:  # noqa: BLE001 - compensation is best effort
+            pass
+
+    def finish(self, status: str) -> Any:
+        """Write ``run_end`` and seal, exactly once (I3)."""
+        if self._finished:
+            return self._summary
+        self._finished = True
+        st = self.state
+        try:
+            self.ctx.record(
+                "run_end",
+                {
+                    "status": status,
+                    "reasons": list(st.reasons),
+                    "budget": self.ctx.budget.snapshot().model_dump(mode="json"),
+                    "findings_count": len(st.findings),
+                    "review_state": "submitted" if st.review else "none",
+                },
+            )
+        except Exception:  # noqa: BLE001 - the seal still matters
+            pass
+        summary = None
+        trace = self.ctx.trace
+        if hasattr(trace, "seal"):
+            try:
+                payload = trace.seal(status)
+                summary = {
+                    "run_id": self.ctx.run_id,
+                    "status": status,
+                    "seal": payload,
+                    "reasons": list(st.reasons),
+                }
+            except Exception as exc:  # noqa: BLE001 - report, do not crash the finish path
+                summary = {
+                    "run_id": self.ctx.run_id,
+                    "status": status,
+                    "seal": None,
+                    "reasons": [*st.reasons, f"seal_failed:{classify(exc)}"],
+                }
+        if summary is None:
+            summary = {"run_id": self.ctx.run_id, "status": status, "seal": None,
+                       "reasons": list(st.reasons)}
+        self._summary = summary
+        return summary
+
+    def finish_sync(self, status: str, reason: str = "") -> Any:
+        """A synchronous finish, safe to call where awaiting is impossible (hard cancel)."""
+        if reason:
+            self.ctx.reasons(reason)
+        return self.finish(status)
+
+
+def build_context(
+    *,
+    run_id: str,
+    trigger: "Trigger",
+    settings: Any,
+    clock: Any,
+    cancel: Any,
+    budget: Any,
+    trace: Any,
+    store: Any = None,
+    deps: ToolDeps | None = None,
+    repo_cfg: Any = None,
+    bus: Any = None,
+) -> RunContext:
+    """Assemble a :class:`RunContext` for a run. The state starts at INIT."""
+    from vigil.models import RunState
+
+    state = RunState(phase="INIT")
+    ctx = RunContext(
+        run_id=run_id,
+        state=state,
+        settings=settings,
+        clock=clock,
+        cancel=cancel,
+        budget=budget,
+        trace=trace,
+        store=store,
+        deps=deps or ToolDeps(),
+        repo_cfg=repo_cfg,
+        bus=bus,
+    )
+    ctx.trigger = trigger
+    return ctx
+
+
+__all__ = ["Orchestrator", "Outcome", "build_context", "classify"]

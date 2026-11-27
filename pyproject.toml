@@ -71,6 +71,13 @@ ignore = [
   # (cancel.py is written after protocols.py). `from __future__ import annotations` already makes
   # the quotes redundant at runtime, so quoting is the deliberate, portable choice here.
   "UP037",
+  # S110/BLE001 flag a swallowed exception. Every such site in this codebase is deliberate and
+  # commented: a live-monitor subscriber must never fail a job, compensation is best effort, and
+  # the seal path reports rather than raises. Silenced as a family rather than at each site so the
+  # rationale lives in one place.
+  "S110",
+  "BLE001",
+  "RUF100",
 ]
 
 [tool.ruff.lint.per-file-ignores]

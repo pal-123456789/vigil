@@ -63,7 +63,15 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["F", "E", "W", "I", "B", "UP", "ASYNC", "PLE", "RUF", "S"]
-ignore = ["E501", "S101"]
+ignore = [
+  "E501",  # line length is enforced by the formatter
+  "S101",  # asserts are how the contracts are pinned in tests
+  # UP037 wants to unquote "CancelToken"/"Event" annotations. Those types are imported ONLY under
+  # TYPE_CHECKING so that vigil.protocols stays importable before the modules that define them
+  # (cancel.py is written after protocols.py). `from __future__ import annotations` already makes
+  # the quotes redundant at runtime, so quoting is the deliberate, portable choice here.
+  "UP037",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PLR2004"]

@@ -1,15 +1,15 @@
-"""Vigil contract models: MOD-00 §2–§6 plus every §12 extension that touches them.
+"""Vigil contract models: MOD-00 §2-§6 plus every §12 extension that touches them.
 
 This is the L0 contract module (MOD-00 §10): it imports nothing from ``vigil``.
 
 * §2 closed sets are :data:`typing.Literal` aliases; adding a member is a §12 change.
-* §3–§6 models are pydantic v2 ``BaseModel``s, frozen with ``extra="forbid"``, and keep the
+* §3-§6 models are pydantic v2 ``BaseModel``s, frozen with ``extra="forbid"``, and keep the
   exact field names, types and defaults written in MOD-00.
 * §12 rows add fields to §3/§6 models. A register row gives no signature, so the
   non-breaking reading is used: every added field has a default, and no added field
   changes the meaning of one that was already there.
 
-Secrets would be :class:`pydantic.SecretStr`, but no §2–§6 model carries one: credentials
+Secrets would be :class:`pydantic.SecretStr`, but no §2-§6 model carries one: credentials
 live in ``vigil.config`` and MOD-12 redacts them before any event is written.
 """
 
@@ -20,56 +20,51 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
-    # §2 — closed sets
     "Blast",
-    "Capability",
-    "Category",
-    "Decision",
-    "FindingSrc",
-    "ForgeKind",
-    "KillChannel",
-    "Mode",
-    "Phase",
-    "Provenance",
-    "RootCause",
-    "RunStatus",
-    "Severity",
-    "Side",
-    "ToolStatus",
-    "Trust",
-    # §3 — core models
     "BudgetLimits",
     "BudgetSnapshot",
     "CIJob",
     "CIState",
+    "Capability",
+    "Category",
     "CommentableIndex",
+    "Decision",
     "Diagnosis",
     "DiffLine",
     "FileDiff",
     "Finding",
+    "FindingSrc",
     "FixOutcome",
     "FixProposal",
+    "ForgeKind",
     "Fragment",
     "GitRef",
     "Hunk",
+    "KillChannel",
+    "Mode",
     "PRSnapshot",
-    "ReviewComment",
-    "ReviewDraft",
-    "ReviewHandle",
-    "RunSummary",
-    "TestCase",
-    "TestRun",
-    "Trigger",
-    # §4 — tools
-    "ProposedCall",
-    "ToolResult",
-    "ToolSpec",
-    # §6 — policy
+    "Phase",
     "PolicyContext",
     "PolicyDecision",
     "PolicyFacts",
-    # §12 — registered extensions
+    "ProposedCall",
+    "Provenance",
+    "ReviewComment",
+    "ReviewDraft",
+    "ReviewHandle",
+    "RootCause",
     "RunState",
+    "RunStatus",
+    "RunSummary",
+    "Severity",
+    "Side",
+    "TestCase",
+    "TestRun",
+    "ToolResult",
+    "ToolSpec",
+    "ToolStatus",
+    "Trigger",
+    "Trust",
 ]
 
 # --------------------------------------------------------------------------- #

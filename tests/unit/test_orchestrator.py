@@ -171,7 +171,11 @@ def test_budget_exhaustion_is_a_soft_stop_that_still_explains_itself() -> None:
     ctx = _ctx("r_budget")
     summary = asyncio.run(Orchestrator(ctx=ctx, phases=phases).drive())
     assert ctx.state.visited == ["INIT", "PLAN", "ESCALATE", "DONE"]
-    assert summary["status"] == "degraded"
+    # A budget stop that escalates needs a human, and derive_status checks escalation before
+    # partial, so the status is needs_human rather than degraded. Reporting "degraded" here would
+    # hide the fact that nothing was reviewed and somebody has to look.
+    assert summary["status"] == "needs_human"
+    assert ctx.state.escalation
     assert ctx.state.partial is True
     assert "budget:cost_usd" in ctx.state.reasons
 

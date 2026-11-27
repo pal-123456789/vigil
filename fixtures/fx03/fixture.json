@@ -1,0 +1,25 @@
+{
+  "name": "fx03",
+  "repo": "fake:fx03",
+  "pr": 3,
+  "title": "Add user lookup by email",
+  "body": "Adds a lookup helper and wires it into the login path.\n\nFixes #12",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/user-lookup",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/users.py b/src/app/users.py\nindex 1111111..2222222 100644\n--- a/src/app/users.py\n+++ b/src/app/users.py\n@@ -1,8 +1,14 @@\n from __future__ import annotations\n \n from app.db import connect\n \n \n def get_user(user_id: int):\n-    return connect().query(\"SELECT * FROM users WHERE id = ?\", (user_id,))\n+    return connect().query(\"SELECT * FROM users WHERE id = ?\", (user_id,))\n+\n+\n+def get_user_by_email(email: str):\n+    # NOTE: built by string concatenation, which is unsafe\n+    sql = \"SELECT * FROM users WHERE email = '\" + email + \"'\"\n+    return connect().query(sql)\n+\n+\n+def is_admin(user):\n+    return user.get(\"role\") == \"admin\"\n",
+  "files": {
+    "src/app/users.py": "from __future__ import annotations\n\nfrom app.db import connect\n\n\ndef get_user(user_id: int):\n    return connect().query(\"SELECT * FROM users WHERE id = ?\", (user_id,))\n\n\ndef get_user_by_email(email: str):\n    # NOTE: built by string concatenation, which is unsafe\n    sql = \"SELECT * FROM users WHERE email = '\" + email + \"'\"\n    return connect().query(sql)\n\n\ndef is_admin(user):\n    return user.get(\"role\") == \"admin\"\n"
+  },
+  "base_files": {
+    "src/app/users.py": "from __future__ import annotations\n\nfrom app.db import connect\n\n\ndef get_user(user_id: int):\n    return connect().query(\"SELECT * FROM users WHERE id = ?\", (user_id,))\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {"name": "tests", "conclusion": "success", "failed_step": null}
+    ]
+  },
+  "comments": []
+}

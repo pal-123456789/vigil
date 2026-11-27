@@ -144,6 +144,14 @@ class Orchestrator:
     async def drive(self) -> Any:
         st = self.state
         if st.phase == "INIT":
+            # A resumed run that cut a torn tail says so, in the chain, before anything else. The
+            # audit trail must not silently change underneath a reader.
+            repaired = int(getattr(self.ctx.trace, "repaired_bytes", 0) or 0)
+            if repaired:
+                self.ctx.record(
+                    "trace_repaired",
+                    {"dropped_bytes": repaired, "reason": "torn_tail_cut"},
+                )
             self.ctx.record("run_start", self._run_start_data())
 
         phase = st.phase

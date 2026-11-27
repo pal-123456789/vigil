@@ -1,0 +1,140 @@
+"""Assemble a run: settings in, a wired :class:`RunContext` and orchestrator out.
+
+This is the seam the CLI, the eval harness and the tests all use, so a run built here is the same
+run everywhere. Nothing in this module reaches for a global: the clock, the cancel token, the
+budget, the trace and the store are all constructed explicitly, which is what lets the offline and
+replay paths share the exact code the live path uses.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from vigil.budget import Budget
+from vigil.cancel import CancelRegistry, CancelToken
+from vigil.clock import FixedClock, SystemClock
+from vigil.errors import ConfigError
+from vigil.models import BudgetLimits, Trigger
+from vigil.orchestrator import Orchestrator, build_context
+from vigil.phases import default_phases
+from vigil.policy.engine import PolicyEngine
+from vigil.runtime import ToolDeps
+from vigil.tools.registry import ToolRegistry
+from vigil.trace.writer import TraceWriter
+from vigil.util.ids import new_run_id
+
+if TYPE_CHECKING:
+    from vigil.config import Settings
+
+#: The modes a run may declare. `offline` and `replay` need no network and no key.
+MODES = ("offline", "replay", "live")
+
+
+@dataclass
+class WiredRun:
+    """Everything a caller needs to drive or inspect one run."""
+
+    run_id: str
+    ctx: Any
+    orchestrator: Orchestrator
+    trace: TraceWriter
+    budget: Budget
+    cancel: CancelToken
+    registry: ToolRegistry
+    policy: PolicyEngine
+    trace_path: Path
+
+    async def drive(self) -> Any:
+        return await self.orchestrator.drive()
+
+
+def limits_from_settings(settings: Any) -> BudgetLimits:
+    """Read the caps out of :class:`Settings`, falling back to the model's own defaults."""
+
+    def get(name: str, default: Any) -> Any:
+        return getattr(settings, name, default)
+
+    return BudgetLimits(
+        max_steps=int(get("max_steps", 60)),
+        max_tool_calls=int(get("max_tool_calls", 120)),
+        max_llm_calls=int(get("max_llm_calls", 40)),
+        max_tokens_in=int(get("max_tokens_in", 500_000)),
+        max_tokens_out=int(get("max_tokens_out", 60_000)),
+        max_cost_usd=float(get("max_cost_usd", 0.50)),
+        max_wall_s=float(get("max_wall_s", 600.0)),
+        max_sandbox_s=float(get("max_sandbox_s", 300.0)),
+        max_comments=int(get("max_comments", 25)),
+        max_pushes=int(get("max_pushes", 1)),
+    )
+
+
+def build_run(
+    *,
+    settings: "Settings",
+    trigger: Trigger,
+    deps: ToolDeps | None = None,
+    run_id: str | None = None,
+    trace_path: Path | None = None,
+    registry: ToolRegistry | None = None,
+    policy: PolicyEngine | None = None,
+    store: Any = None,
+    registry_of_cancels: CancelRegistry | None = None,
+) -> WiredRun:
+    """Build a fully wired run. Deterministic when the mode asks for a fixed clock."""
+    mode = getattr(trigger, "mode", "offline")
+    if mode not in MODES:
+        raise ConfigError("VIGIL_MODE", f"unknown mode {mode!r}")
+
+    rid = run_id or new_run_id(0)
+    # `offline` and `replay` use the fixed clock so two identical runs produce identical traces;
+    # that is the property the replay claim rests on.
+    fixed = mode in ("offline", "replay") or bool(getattr(settings, "fixed_clock", False))
+    clock: Any = FixedClock() if fixed else SystemClock()
+
+    cancels = registry_of_cancels or CancelRegistry()
+    cancel = cancels.new_run(rid)
+    budget = Budget.from_limits(limits_from_settings(settings))
+
+    home = Path(getattr(settings, "vigil_home", None) or Path.home() / ".vigil")
+    path = Path(trace_path) if trace_path is not None else home / "traces" / f"{rid}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    from vigil.security.redact import Redactor
+
+    trace = TraceWriter(path, run_id=rid, clock=clock, redactor=Redactor(), fsync_every=64)
+
+    reg = registry if registry is not None else ToolRegistry()
+    pol = policy or PolicyEngine()
+
+    ctx = build_context(
+        run_id=rid,
+        trigger=trigger,
+        settings=settings,
+        clock=clock,
+        cancel=cancel,
+        budget=budget,
+        trace=trace,
+        store=store,
+        deps=deps or ToolDeps(),
+    )
+    from vigil.dispatch import Dispatcher
+
+    dispatcher = Dispatcher(ctx=ctx, registry=reg, policy=pol, store=store)
+    ctx._dispatcher = dispatcher
+    orch = Orchestrator(ctx=ctx, phases=default_phases(), dispatcher=dispatcher)
+    return WiredRun(
+        run_id=rid,
+        ctx=ctx,
+        orchestrator=orch,
+        trace=trace,
+        budget=budget,
+        cancel=cancel,
+        registry=reg,
+        policy=pol,
+        trace_path=path,
+    )
+
+
+__all__ = ["MODES", "WiredRun", "build_run", "limits_from_settings"]

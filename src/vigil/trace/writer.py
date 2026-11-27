@@ -59,32 +59,69 @@ class TraceWriter:
         self._last_phase = "INIT"
         self._fh: Any = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        # 'xb' would fail on resume; 'a' lets a resumed run append to its own chain.
+        # A torn final line must be CUT before anything is appended. Opening in "a" and simply
+        # skipping the partial bytes would concatenate the next event onto them, producing a line
+        # that is not valid JSON and a trace that can never verify. `_repaired_bytes` records what
+        # was dropped so the caller can emit `trace_repaired`.
+        self._repaired_bytes = self._restore_tail()
         self._fh = self.path.open("ab", buffering=0)
-        self._restore_tail()
 
     # -- recovery --------------------------------------------------------------
-    def _restore_tail(self) -> None:
-        """Continue an existing chain, or start a new one. Torn lines are surfaced, not hidden."""
-        if self.path.stat().st_size == 0:
-            return
+    def _restore_tail(self) -> int:
+        """Continue an existing chain, cutting a torn tail. Returns the bytes dropped.
+
+        Two things were wrong here at first and both broke resume:
+
+        * ``_prev`` was never restored, so the first appended event carried ``prev=GENESIS`` and
+          the chain failed verification at the join. Every resumed run produced a broken trace.
+        * a partial final line was skipped but left on disk, and the file was reopened for append,
+          so the next event was written onto the partial bytes.
+
+        A readable-but-unparseable line that is NOT the last one is a genuinely corrupt trace, not
+        a torn write, and restoring from it would be dishonest: that raises.
+        """
+        # A brand-new trace has no file yet, because this now runs before the handle is opened.
+        if not self.path.exists():
+            return 0
+        size = self.path.stat().st_size
+        if size == 0:
+            return 0
+        good_bytes = 0
         last: dict[str, Any] | None = None
         with self.path.open("rb") as fh:
-            for raw in fh:
-                if not raw.endswith(b"\n"):
-                    break  # a torn final line: ignore it, it was never acknowledged
-                try:
-                    last = json.loads(raw)
-                except json.JSONDecodeError:
+            while True:
+                start = fh.tell()
+                raw = fh.readline()
+                if not raw:
                     break
+                if not raw.endswith(b"\n"):
+                    # a torn final line: cut it and continue from the last complete event
+                    break
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    if fh.tell() >= size:
+                        break  # torn final line that happens to end in a newline
+                    raise InvariantViolation(
+                        "trace", f"corrupt trace at byte {start}: {exc.msg}"
+                    ) from exc
+                last = parsed
+                good_bytes = fh.tell()
+        dropped = size - good_bytes
+        if dropped:
+            with self.path.open("r+b") as fh:
+                fh.truncate(good_bytes)
         if last is None:
-            return
+            return dropped
         if last.get("kind") == "seal":
             self._sealed = True
         self._last_phase = str(last.get("phase", "INIT"))
         self._seq = int(last.get("seq", -1))
         self._head_hash = str(last.get("hash", GENESIS))
         self._n = self._seq + 1
+        # THE FIX: the chain must continue from the restored head, not from GENESIS.
+        self._prev = self._head_hash
+        return dropped
 
     # -- properties ------------------------------------------------------------
     @property
@@ -102,6 +139,11 @@ class TraceWriter:
     @property
     def sealed(self) -> bool:
         return self._sealed
+
+    @property
+    def repaired_bytes(self) -> int:
+        """How many bytes of a torn tail were cut when this writer opened the file."""
+        return self._repaired_bytes
 
     # -- writing ---------------------------------------------------------------
     def record(

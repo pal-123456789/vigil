@@ -27,3 +27,10 @@ test: ## offline suite (no keys, no Docker, < 60 s)
 .PHONY: test-all
 test-all: ## everything except live/stranger
 	uv run pytest -q -m "not live and not stranger"
+
+.PHONY: docs-check
+docs-check: ## verify the numbers in the docs match the code
+	uv run python scripts/docs_check.py
+
+.PHONY: gate
+gate: lint type test docs-check ## everything CI runs

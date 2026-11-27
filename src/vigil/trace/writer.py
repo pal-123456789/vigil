@@ -102,9 +102,7 @@ class TraceWriter:
                 except json.JSONDecodeError as exc:
                     if fh.tell() >= size:
                         break  # torn final line that happens to end in a newline
-                    raise InvariantViolation(
-                        "trace", f"corrupt trace at byte {start}: {exc.msg}"
-                    ) from exc
+                    raise InvariantViolation("trace", f"corrupt trace at byte {start}: {exc.msg}") from exc
                 last = parsed
                 good_bytes = fh.tell()
         dropped = size - good_bytes
@@ -146,14 +144,10 @@ class TraceWriter:
         return self._repaired_bytes
 
     # -- writing ---------------------------------------------------------------
-    def record(
-        self, kind: str, phase: str, data: dict[str, Any], *, sync: bool = False
-    ) -> Event:
+    def record(self, kind: str, phase: str, data: dict[str, Any], *, sync: bool = False) -> Event:
         """Append one event. ``sync=True`` fsyncs immediately (used for high-stakes writes)."""
         if is_ephemeral(kind):
-            raise InvariantViolation(
-                "trace", f"{kind} is a bus-only kind and must never enter the chain"
-            )
+            raise InvariantViolation("trace", f"{kind} is a bus-only kind and must never enter the chain")
         with self._lock:
             if self._sealed:
                 raise SealedError("trace is sealed")
@@ -272,8 +266,13 @@ def verify_file(path: Path) -> dict[str, Any]:
     Keys: ``ok``, ``n``, ``head_hash``, ``first_bad_seq``, ``reason``, ``sealed``, ``seal``.
     """
     result: dict[str, Any] = {
-        "ok": False, "n": 0, "head_hash": GENESIS, "first_bad_seq": None,
-        "reason": "", "sealed": False, "seal": None,
+        "ok": False,
+        "n": 0,
+        "head_hash": GENESIS,
+        "first_bad_seq": None,
+        "reason": "",
+        "sealed": False,
+        "seal": None,
     }
     prev = GENESIS
     n = 0

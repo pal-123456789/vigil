@@ -235,7 +235,10 @@ def test_config_08_key_file_is_only_read_when_asked(tmp_path: Path, monkeypatch:
 def test_config_09_settings_errors_name_the_field_and_never_the_value() -> None:
     with pytest.raises(ConfigError) as excinfo:
         load_settings(
-            env={"VIGIL_MONITOR_PORT": "not-a-number", "ADAPTION_API_KEY": "pt_live_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"}
+            env={
+                "VIGIL_MONITOR_PORT": "not-a-number",
+                "ADAPTION_API_KEY": "pt_live_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+            }
         )
     message = str(excinfo.value)
     assert "monitor_port" in message.lower()
@@ -317,7 +320,7 @@ def test_config_14_fail_closed_on_invalid_toml_and_bad_bytes() -> None:
 
 def test_config_15_unknown_section_and_key_are_rejected_but_safe() -> None:
     loaded = load_repo_config(
-        b'[review]\nmax_commentz = 1\nmax_comments = 5\n[nonsense]\nx = 1\n',
+        b"[review]\nmax_commentz = 1\nmax_comments = 5\n[nonsense]\nx = 1\n",
         "base-sha",
     )
     assert loaded.fail_closed is False

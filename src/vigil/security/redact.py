@@ -26,9 +26,23 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 #: Field names whose values are replaced wholesale, whatever they look like.
 SECRET_FIELD_NAMES = frozenset(
     {
-        "api_key", "apikey", "token", "access_token", "refresh_token", "secret", "password",
-        "private_key", "authorization", "auth", "cookie", "set_cookie", "operator_key",
-        "webhook_secret", "client_secret", "adaption_api_key", "github_token",
+        "api_key",
+        "apikey",
+        "token",
+        "access_token",
+        "refresh_token",
+        "secret",
+        "password",
+        "private_key",
+        "authorization",
+        "auth",
+        "cookie",
+        "set_cookie",
+        "operator_key",
+        "webhook_secret",
+        "client_secret",
+        "adaption_api_key",
+        "github_token",
     }
 )
 
@@ -58,7 +72,11 @@ def redact_obj(value: Any, *, key: str = "") -> Any:
     """Recursively redact a structure. Dict keys named like secrets lose their values."""
     if isinstance(value, dict):
         return {
-            k: (f"[REDACTED:field:{_fp(str(v))}]" if str(k).lower() in SECRET_FIELD_NAMES else redact_obj(v, key=str(k)))
+            k: (
+                f"[REDACTED:field:{_fp(str(v))}]"
+                if str(k).lower() in SECRET_FIELD_NAMES
+                else redact_obj(v, key=str(k))
+            )
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):

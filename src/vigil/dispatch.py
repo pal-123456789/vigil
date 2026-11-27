@@ -168,9 +168,7 @@ class Dispatcher:
             if dec.kind == "DENY":
                 self._denials += 1
                 if self._denials > self.max_denials:
-                    self.ctx.cancel.fire(
-                        f"policy_denials>{self.max_denials}", "auto_anomaly"
-                    )
+                    self.ctx.cancel.fire(f"policy_denials>{self.max_denials}", "auto_anomaly")
                 terminal = self._result(call, "denied", dec, reason=dec.reason)
                 return terminal
             if dec.kind == "REQUIRE_APPROVAL":
@@ -181,9 +179,7 @@ class Dispatcher:
             if spec is None:
                 raise InvariantViolation("I2", "allowed without a spec")
             if not compensation and self.ctx.state.phase not in spec.allowed_phases:
-                raise InvariantViolation(
-                    "I2", f"{spec.name} is not allowed in {self.ctx.state.phase}"
-                )
+                raise InvariantViolation("I2", f"{spec.name} is not allowed in {self.ctx.state.phase}")
 
             # 7. idempotency for writes
             idem = None
@@ -197,9 +193,7 @@ class Dispatcher:
                     )
                     return terminal
                 if row is not None and getattr(row, "status", None) == "pending":
-                    raise InvariantViolation(
-                        "effects", "pending effect outside resume"
-                    )
+                    raise InvariantViolation("effects", "pending effect outside resume")
 
             # 8. chaos injection (a no-op unless VIGIL_CHAOS is set)
             if self.chaos is not None:
@@ -236,9 +230,7 @@ class Dispatcher:
             except (TransientError, PermanentError, SchemaError, SandboxUnavailable) as exc:
                 if idem is not None and self.store is not None:
                     self.store.fail_effect(idem, type(exc).__name__)
-                terminal = self._result(
-                    call, "error", dec, reason=type(exc).__name__, idem=idem
-                )
+                terminal = self._result(call, "error", dec, reason=type(exc).__name__, idem=idem)
                 return terminal
 
             # 11. effect first, then the terminal line
@@ -282,7 +274,10 @@ class Dispatcher:
 
         if not calls:
             return []
-        limit = max_parallel or getattr(self.ctx.settings, "max_parallel", 4)
+        # `settings.max_parallel` is Any by construction and a mistaken None would reach max()
+        # and then Semaphore(). Coerce once, with a usable default.
+        raw = max_parallel if max_parallel is not None else getattr(self.ctx.settings, "max_parallel", 4)
+        limit = int(raw) if isinstance(raw, int) else 4
         sem = asyncio.Semaphore(max(1, limit))
         results: list[ToolResult | None] = [None] * len(calls)
 
@@ -304,9 +299,7 @@ class Dispatcher:
     def _deny(self, rule_id: str, reason: str) -> Any:
         from vigil.models import PolicyDecision
 
-        return PolicyDecision(
-            kind="DENY", rule_id=rule_id, reason=reason, evaluated=[rule_id]
-        )
+        return PolicyDecision(kind="DENY", rule_id=rule_id, reason=reason, evaluated=[rule_id])
 
     def _tool_ctx(self, call: ProposedCall, spec: "ToolSpec", token: Any, idem: str | None) -> "ToolCtx":
         from vigil.runtime import ToolCtx

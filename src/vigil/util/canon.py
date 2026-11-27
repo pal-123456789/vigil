@@ -132,5 +132,12 @@ def round6(value: float) -> float:
 
 
 __all__ = [
-    "CANON_ID", "CanonError", "canon", "canon_str", "digest_of", "round6", "sha256_hex", "to_jsonable",
+    "CANON_ID",
+    "CanonError",
+    "canon",
+    "canon_str",
+    "digest_of",
+    "round6",
+    "sha256_hex",
+    "to_jsonable",
 ]

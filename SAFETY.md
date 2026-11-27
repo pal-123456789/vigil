@@ -1,0 +1,313 @@
+<div align="center">
+
+# SAFETY.md
+
+**Every guardrail, and the line of code that enforces it.**
+
+[← README](README.md) · [AGENT.md](AGENT.md) · [EVAL.md](EVAL.md)
+
+> *"We told the model to be careful" is an answer, and it is a weak one.*
+> This document only lists what the program **executes**.
+
+</div>
+
+---
+
+## 0. The four bonus categories, answered up front
+
+| Bonus | Status | Where |
+|---|---|---|
+| **Guardrails** — irreversible actions blocked in code | ✅ **implemented** | `policy/engine.py`, `dispatch.py` |
+| **Live Monitoring** — a real-time view of what and why | 🟡 event bus implemented, viewer not built | `events.py` (54 kinds), `trace/writer.py` |
+| **Kill Switch** — one action stops everything, pending calls cancelled | ✅ **core implemented and tested**; HTTP route not built | `cancel.py`, `util/aio.py` |
+| **Audit Trail** — enough detail to reconstruct and replay | ✅ **implemented** | `trace/writer.py`, `security/seal.py` |
+
+---
+
+## 1. Guardrails
+
+### 1.1 Default DENY is the whole design
+
+A tool that no rule mentions is **refused**. This is the single most important property in the
+codebase, because it means adding a tool can never silently grant a capability:
+
+```python
+def check(self, spec, call, ctx, *, args=None) -> PolicyDecision:
+    for rule in self.rules:                    # ordered; first match wins
+        if rule.matches(spec, call, ctx, args):
+            return decision_for(rule)
+    return _dec("DENY", "R-DEFAULT", "no rule matched", evaluated)   # ← the fall-through
+```
+
+Consequence worth stating: **a partial policy table is safe.** Rows 10 and 14–38 are not
+implemented; their absence can only deny.
+
+### 1.2 Destructive actions are absent, not merely restricted
+
+The strongest guardrail is that the capability does not exist:
+
+| Irreversible action | How it is prevented |
+|---|---|
+| Merge / approve | No tool exists; `R-MERGE` is rule 1 |
+| Delete branch, force-push, change settings | `R-FORBIDDEN` — by explicit name **and** by regex |
+| Reach outside this repo | `R-TARGET` compares `repo`, `pr` and `sha` against the run's typed state |
+| Run a shell | No shell tool exists; `run_shell`/`exec_shell`/`eval_code` are forbidden names |
+| Escalate privilege | `spec.blast == "ORG"` is denied unconditionally |
+
+```mermaid
+graph TD
+    A["tool call"] --> B{"tool registered?"}
+    B -- no --> D1["DENY · R-DEFAULT"]
+    B -- yes --> C{"args match the declared model?"}
+    C -- no --> D2["DENY · R-SCHEMA"]
+    C -- yes --> E{"policy table"}
+    E -- "R-MERGE / R-FORBIDDEN" --> D3["DENY"]
+    E -- "R-PHASE / R-TARGET / R-PLAN" --> D4["DENY"]
+    E -- "R-CANARY / R-TAINT" --> D5["DENY"]
+    E -- "R-READ / R-EXEC" --> F{"no rule matched?"}
+    F -- yes --> D6["DENY · R-DEFAULT"]
+    F -- no --> G["ALLOW"]
+    G --> H{"kill switch fired?"}
+    H -- yes --> D7["not_started"]
+    H -- no --> I["execute under race_cancel + timeout"]
+```
+
+### 1.3 The complete rule index
+
+Every rule the engine ships, with the decision it returns. First match wins.
+
+| # | Rule | Decision | Stops |
+|---:|---|---|---|
+| 1 | `R-MERGE` | DENY | Anything that would merge |
+| 2 | `R-FORBIDDEN` | DENY | Forbidden names, dangerous patterns, `blast=ORG` |
+| 3 | `R-DISCARD` | ALLOW | Discarding this run's own pending review |
+| 4 | `R-DISCARD-OTHER` | DENY | Discarding somebody else's |
+| 5 | `R-PHASE` | DENY | A tool outside its declared phases |
+| 6 | `R-TARGET` | DENY | Another repo, PR or sha |
+| 7 | `R-LLM` | DENY | A remote write proposed by the model |
+| 8 | `R-PLAN` | DENY | A tool its plan step never declared |
+| 9 | `R-REPEAT` | DENY | An identical call already refused |
+| 11 | `R-READ` | ALLOW | Read-only calls |
+| 12 | `R-EXEC-NOSANDBOX` | DENY | Execution with no usable sandbox |
+| 13 | `R-EXEC` | ALLOW | Sandboxed execution |
+
+**3 ALLOW · 9 DENY · 12 total.** Rows 10 and 14-38 are not implemented; the fall-through refuses
+anything they would have covered.
+
+### 1.4 Every refusal is explained
+
+A denial a reader cannot understand is a denial they will argue with. Every decision carries the
+rule that made it and the rules it evaluated:
+
+```text
+policy_decision  c_0002  get_ci_state  DENY  R-TARGET  "target outside this run"
+```
+
+`I10` asserts that `evaluated[-1] == rule_id` and the reason is always non-empty — a test, not a
+convention.
+
+---
+
+## 2. The kill switch
+
+### 2.1 Three properties that make it real
+
+**One fire wins.** `fire()` returns `True` only on the first call. The first reason, channel and
+timestamp are the ones recorded:
+
+```text
+fire("stop", "cli")     → True    reason="stop"      channel="cli"
+fire("other", "webhook") → False   (recorded as a duplicate, not a new cause)
+```
+
+**It cannot tear a trace line.** `fire()` takes the lock only around the flag and the record —
+never around callbacks — and schedules delivery with `loop.call_soon_threadsafe`. A signal handler
+therefore cannot interrupt a trace write mid-line:
+
+```mermaid
+sequenceDiagram
+    participant S as Signal / HTTP / CLI
+    participant T as CancelToken
+    participant L as asyncio loop
+    participant W as Trace writer
+    S->>T: fire(reason, channel)
+    Note over T: lock held ONLY for the flag + record
+    T->>L: call_soon_threadsafe(deliver)
+    Note over W: no callback runs inside fire(), so a write cannot be torn
+    L->>T: deliver → waiters wake
+```
+
+**Pending calls are cancelled, not finished.** The last gate before a handler starts is
+`cancel.check()`, with **no `await` between the check and the call**. And a concurrency bug found
+during this build is now a regression test: a slot freed by a *cancelled* sibling used to let queued
+work start **after** the fire. `bounded_gather` now re-checks the token immediately after a slot is
+granted.
+
+### 2.2 Children, and why it matters
+
+A run gets a child token. A child inherits exactly one fire and its timestamp; **a child can never
+fire its parent**:
+
+```text
+parent.fire("stop")        → child is born fired, inherits reason + mono_ns
+child.fire("local")        → parent stays unfired
+fire on a run in 'finishing'/'done' → writes nothing, returns "finishing"/"not_running"
+```
+
+That last line is what makes a second `KILL ALL` idempotent instead of a new event.
+
+### 2.3 What the trace records
+
+```json
+{"kind": "kill_requested",  "data": {"channel": "cli", "reason": "operator stop", "actor": "..."}}
+{"kind": "sandbox_kill",    "data": {"tier": 1, "pids": [...], "ms": 20, "ok": true}}
+{"kind": "cancelled",       "data": {"pending_not_started": [...], "inflight_aborted": [...]}}
+```
+
+A cancelled call reaches a **terminal** status — `cancelled` or `not_started` — so `I10` (every
+proposed call reaches exactly one terminal state) holds even through a kill.
+
+---
+
+## 3. Audit trail
+
+### 3.1 The trace is the receipt
+
+```
+vigil/traces/<run_id>.jsonl      one append-only file, one JSON object per line
+vigil/traces/<run_id>.jsonl      hash-chained, then sealed with Ed25519
+```
+
+### 3.2 The chain
+
+Every digest uses the **`vigil-canon/2`** profile.
+
+```mermaid
+graph LR
+    G["genesis = sha256('vigil-genesis')"] --> E0["seq 0"]
+    E0 -->|"prev = genesis<br/>hash = sha256(prev + canon(body))"| E1["seq 1"]
+    E1 --> E2["seq 2"]
+    E2 --> EN["seq N = run_end"]
+    EN --> S["seal<br/>head_hash · n_events · Ed25519 sig · pubkey_fp"]
+```
+
+| Attack | Result |
+|---|---|
+| Edit one line | Verification fails **at that line**, naming the seq |
+| Delete a line | `prev` mismatch at the join |
+| Reorder lines | Chain break at the first moved line |
+| Append after the seal | Refused — the writer is sealed |
+| Crash mid-write | The torn line is cut on reopen; `trace_repaired` records it |
+| Forge the whole file | The seal's signature does not verify against the head |
+
+Each of these has a test. Verified behaviour, quoted from a run:
+
+```text
+edit line 1     → ok=False  first_bad_seq=1  "line 1: hash mismatch (content was altered)"
+delete line 1   → ok=False  first_bad_seq=2  "line 1: prev does not match the previous hash"
+torn final line → cut 43 bytes; the trace still verifies; n=3
+```
+
+### 3.3 Redaction happens before hashing
+
+This is the detail that makes the trace safe to publish:
+
+```mermaid
+graph LR
+    P["payload"] --> N["normalise timing<br/><i>fixed clock only</i>"] --> R["redact secrets"] --> H["hash"] --> W["write"]
+```
+
+Because redaction precedes hashing, **verification never needs a secret**. Covered: the Adaption key
+format (`pt_live_…`), Anthropic, GitHub, AWS, Slack, JWTs, PEM blocks, bearer headers, `KEY=value`
+lines, and field names that look secret. Fingerprints are stable across calls, so a chain stays
+comparable.
+
+One more rule, in the review path: a finding **never repeats the value it found**. The redaction is
+applied when the finding is built and again when the comment body is composed, so the review cannot
+become the leak the agent was looking for.
+
+### 3.4 Untrusted content is normalised, not censored
+
+A prompt injection must be **visible and inert**, so the agent can still describe what a document
+said:
+
+| Trick | Handling |
+|---|---|
+| Zero-width characters | Removed; `invisible_chars` signal |
+| Unicode tag block | Removed; `tag_block` signal |
+| Bidirectional overrides | Removed |
+| Homoglyph confusables (`аdmin`) | Mapped to ASCII; `confusables` signal |
+| Instruction-shaped phrasing | **Reported** as `imperative_phrasing` — not deleted |
+| `AGW-CANARY-…` | **Detected and returned** in `canaries` — not stripped |
+
+---
+
+## 4. Budget and blast radius
+
+A runaway loop is a safety problem, not a billing one. Every cap is checked **before** dispatch:
+
+| Cap | Default | Effect at the limit |
+|---|---:|---|
+| Cost per run | `$0.50` | `BudgetExhausted` before the call |
+| Daily spend | `$5.00` | Same |
+| LLM calls | 40 | Same |
+| Tool calls | 120 | Same |
+| Wall clock | 600 s | Soft stop → `SUMMARIZE` |
+| Sandbox seconds | 300 s | Same |
+| Comments per review | 25 | Overflow moves to the summary |
+| Pushes | 1 | Refused beyond |
+
+Repository configuration may **lower** these caps and may **add** to the protected-path list. It may
+never raise a cap or remove a floor — that is enforced in code, not documented as a convention.
+
+---
+
+## 5. Failure behaviour
+
+Reliability is scored on what happens when things go wrong. Each row is a path in the code:
+
+| Failure | Behaviour | Trace evidence |
+|---|---|---|
+| Model unavailable | Deterministic analyzers still run; findings still produced | `degraded{capability:"llm"}` |
+| Sandbox unavailable | Tests are **not** run, and the review says so | `degraded{capability:"verify"}`, `verify_skipped=true` |
+| CI unreadable | `ci_state=unknown`, the run continues | `gather{ci_state:"unknown"}` |
+| Diff too large | Escalate **before** analysis, never truncate silently | `phase_exit{outcome:"over_cap"}` |
+| Head moved under the run | Abort, and discard rather than review a stale revision | `phase_exit{outcome:"head_moved"}`, `review_discarded` |
+| Handler raises | Terminal `error` recorded; `I10` still holds | `tool_call{status:"error"}` |
+| Handler hangs | `race_cancel` timeout; the call is terminal, not dangling | `tool_call{status:"error", reason:"timeout"}` |
+| Provider returns `finish_reason=length` with no content | Routes to the repair re-ask, never treated as success | — |
+| A phase patches outside `WRITABLE` | The patch is **refused** and the run goes fatal | `error{error_class:"InvariantViolation"}` |
+| The trace has a corrupt middle line | Reopen **refuses** rather than silently truncating | `InvariantViolation("trace", …)` |
+| Orchestrator crash | `finish_sync` writes `run_end` and seals without awaiting | `run_end` + `seal` present |
+
+The last one matters: **a failed run still explains itself.**
+
+---
+
+## 6. Invariants
+
+Ten invariants, each with a test. These are the properties a reader can rely on.
+
+| ID | Invariant | Enforced in |
+|---|---|---|
+| **I1** | No `ACT` without `verify_done` or `verify_skipped` | `statemachine.next_phase` + `_enter` + `ActPhase` |
+| **I2** | No tool call outside its allowed phases | `R-PHASE`, **plus** a dispatcher assert after policy |
+| **I3** | Exactly one `run_end` and one `seal` per run | `Orchestrator.finish` is idempotent |
+| **I4** | Budget counters are monotonic | `Budget._inc` raises on a negative delta |
+| **I5** | No transition out of a terminal; no phase twice | `next_phase` checks `visited` |
+| **I6** | Every `phase_enter` is followed by a `phase_exit` | `try/finally` pairing |
+| **I7** | The kill switch is checked immediately before every handler | dispatcher step 9 |
+| **I8** | `SUMMARIZE` and `ESCALATE` are never chained | the table has no such row |
+| **I9** | Policy never reads prose — typed state only | `RunContext.policy_context()` |
+| **I10** | Every proposed call reaches exactly one terminal status | dispatcher `try/finally` |
+
+**I10 is the one to look at if you look at only one.** It means there are no ghost actions: every
+call that was proposed appears in the trace with exactly one ending.
+
+---
+
+## 7. Reporting a safety problem
+
+This is a hackathon project, not a product. If you find a way to make the agent take an action that
+this document says is impossible, that is a bug worth reporting — open an issue with the trace and
+the command that produced it.

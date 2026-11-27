@@ -34,6 +34,7 @@ from vigil.statemachine import TERMINAL, derive_status, next_phase
 if TYPE_CHECKING:
     from vigil.models import RunState, Trigger
 
+
 #: What a phase returns. Kept as a small dataclass so the orchestrator does not need the phases.
 class Outcome:
     """A phase's verdict: which transition event, why, and which state fields to patch."""
@@ -170,16 +171,21 @@ class Orchestrator:
                 self._enter(phase)
                 outcome = await handler.run(self.ctx)
                 if not isinstance(outcome, Outcome):
-                    outcome = Outcome(getattr(outcome, "event", "ok"),
-                                      getattr(outcome, "reason", ""),
-                                      getattr(outcome, "patch", {}) or {})
+                    outcome = Outcome(
+                        getattr(outcome, "event", "ok"),
+                        getattr(outcome, "reason", ""),
+                        getattr(outcome, "patch", {}) or {},
+                    )
             except Cancelled as exc:
                 outcome = Outcome("cancel", getattr(exc, "reason", "cancelled") or "cancelled")
             except BudgetExhausted as exc:
                 outcome = self._on_budget(phase, exc)
             except HeadMoved as exc:
-                self.ctx.reasons(f"head_moved:{exc.expected[:8]}->{exc.actual[:8]}"
-                                 if exc.expected and exc.actual else "head_moved")
+                self.ctx.reasons(
+                    f"head_moved:{exc.expected[:8]}->{exc.actual[:8]}"
+                    if exc.expected and exc.actual
+                    else "head_moved"
+                )
                 outcome = Outcome("head_moved", str(exc))
             except Unsafe as exc:
                 # ESCALATE means a human must look. derive_status keys needs_human off
@@ -238,9 +244,7 @@ class Orchestrator:
             # not write it) would otherwise reach a human with no reason and report `done`. The
             # orchestrator owns the transition, so it owns this consequence.
             if nxt == "ESCALATE" and not self.state.escalation:
-                self.ctx.state = self.state.model_copy(
-                    update={"escalation": outcome.reason or outcome.event}
-                )
+                self.ctx.state = self.state.model_copy(update={"escalation": outcome.reason or outcome.event})
 
             # A terminal phase is never "entered", so the loop would exit before _enter appended
             # it. Recording it here keeps state.phase and state.visited[-1] consistent for the
@@ -312,8 +316,7 @@ class Orchestrator:
                     "reasons": [*st.reasons, f"seal_failed:{classify(exc)}"],
                 }
         if summary is None:
-            summary = {"run_id": self.ctx.run_id, "status": status, "seal": None,
-                       "reasons": list(st.reasons)}
+            summary = {"run_id": self.ctx.run_id, "status": status, "seal": None, "reasons": list(st.reasons)}
         self._summary = summary
         return summary
 

@@ -107,9 +107,7 @@ class KeychainSigner:
             return None
         mode = KEY_PATH.stat().st_mode & 0o777
         if mode & 0o077:
-            raise PermissionError(
-                f"{KEY_PATH} is mode {mode:o}; refusing a group/world-readable signing key"
-            )
+            raise PermissionError(f"{KEY_PATH} is mode {mode:o}; refusing a group/world-readable signing key")
         raw = KEY_PATH.read_bytes().strip()
         if raw.startswith(b"-----BEGIN"):
             key = serialization.load_pem_private_key(raw, password=None)
@@ -169,6 +167,12 @@ def seal_digest(head_hash: str, n_events: int, pubkey_fp: str) -> str:
 
 
 __all__ = [
-    "KEY_ENV", "KEY_PATH", "KeychainSigner", "SoftwareSigner", "Verification",
-    "pick_signer", "seal_digest", "verify_seal",
+    "KEY_ENV",
+    "KEY_PATH",
+    "KeychainSigner",
+    "SoftwareSigner",
+    "Verification",
+    "pick_signer",
+    "seal_digest",
+    "verify_seal",
 ]

@@ -208,14 +208,18 @@ class FixtureForge:
         self.pending_reviews = [r for r in self.pending_reviews if r["id"] != rid]
 
     async def push_commit(
-        self, repo: str, branch: str, parent_sha: str, files: dict[str, bytes],
-        message: str, *, commit_gate: Any = None,
+        self,
+        repo: str,
+        branch: str,
+        parent_sha: str,
+        files: dict[str, bytes],
+        message: str,
+        *,
+        commit_gate: Any = None,
     ) -> str:
-        self._rec("push_commit", branch=branch, parent=parent_sha,
-                  files=sorted(files), message=message[:200])
+        self._rec("push_commit", branch=branch, parent=parent_sha, files=sorted(files), message=message[:200])
         sha = "c" * 40
-        self.pushed.append({"branch": branch, "parent": parent_sha, "files": sorted(files),
-                            "sha": sha})
+        self.pushed.append({"branch": branch, "parent": parent_sha, "files": sorted(files), "sha": sha})
         return sha
 
     async def upsert_check_run(self, repo: str, sha: str, run: Any) -> str:

@@ -15,8 +15,17 @@ from vigil.models import Phase, RunState
 
 #: The events a phase may return. ``cancel`` and ``fatal`` are handled before the table.
 TransitionEvent = Literal[
-    "ok", "degraded", "over_cap", "head_moved", "ambiguous", "unreadable",
-    "approval_pending", "unsafe", "budget", "cancel", "fatal",
+    "ok",
+    "degraded",
+    "over_cap",
+    "head_moved",
+    "ambiguous",
+    "unreadable",
+    "approval_pending",
+    "unsafe",
+    "budget",
+    "cancel",
+    "fatal",
 ]
 
 TERMINAL: Final[frozenset[str]] = frozenset({"DONE", "ABORTED"})

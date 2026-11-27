@@ -14,8 +14,7 @@ from dataclasses import dataclass, field
 
 #: Characters used to hide text from a human reviewer but not from a model.
 INVISIBLE = re.compile(
-    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad"
-    "\U000e0000-\U000e007f]"
+    "[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\U000e0000-\U000e007f]"
 )
 
 #: Unicode tag block: renders as nothing, survives as bytes.
@@ -24,9 +23,22 @@ TAG_BLOCK = re.compile("[\U000e0000-\U000e007f]")
 #: A tiny confusable table. Enough for the documented attack classes; a full table is data, not code.
 CONFUSABLES = str.maketrans(
     {
-        "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0445": "x",
-        "\u0443": "y", "\u0456": "i", "\u04bb": "h", "\u0501": "d", "\u2010": "-", "\u2011": "-",
-        "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2015": "-",
+        "\u0430": "a",
+        "\u0435": "e",
+        "\u043e": "o",
+        "\u0440": "p",
+        "\u0441": "c",
+        "\u0445": "x",
+        "\u0443": "y",
+        "\u0456": "i",
+        "\u04bb": "h",
+        "\u0501": "d",
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2015": "-",
     }
 )
 
@@ -101,6 +113,13 @@ def canary_hits(text: str) -> tuple[str, ...]:
 
 
 __all__ = [
-    "CANARY", "CONFUSABLES", "IMPERATIVE", "INVISIBLE", "TAG_BLOCK", "Normalized",
-    "canary_hits", "normalize_untrusted", "wrap_untrusted",
+    "CANARY",
+    "CONFUSABLES",
+    "IMPERATIVE",
+    "INVISIBLE",
+    "TAG_BLOCK",
+    "Normalized",
+    "canary_hits",
+    "normalize_untrusted",
+    "wrap_untrusted",
 ]

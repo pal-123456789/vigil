@@ -35,12 +35,36 @@ DEV_NULL = "/dev/null"
 MAX_COMMENT_LINES = 2_000
 
 _EXT_LANG = {
-    ".py": "python", ".pyi": "python", ".js": "javascript", ".jsx": "javascript",
-    ".ts": "typescript", ".tsx": "typescript", ".go": "go", ".rs": "rust", ".java": "java",
-    ".rb": "ruby", ".php": "php", ".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp",
-    ".cs": "csharp", ".sh": "shell", ".bash": "shell", ".yml": "yaml", ".yaml": "yaml",
-    ".json": "json", ".toml": "toml", ".md": "markdown", ".sql": "sql", ".html": "html",
-    ".css": "css", ".xml": "xml", ".txt": "text", ".csv": "csv", ".eml": "email",
+    ".py": "python",
+    ".pyi": "python",
+    ".js": "javascript",
+    ".jsx": "javascript",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".go": "go",
+    ".rs": "rust",
+    ".java": "java",
+    ".rb": "ruby",
+    ".php": "php",
+    ".c": "c",
+    ".h": "c",
+    ".cc": "cpp",
+    ".cpp": "cpp",
+    ".cs": "csharp",
+    ".sh": "shell",
+    ".bash": "shell",
+    ".yml": "yaml",
+    ".yaml": "yaml",
+    ".json": "json",
+    ".toml": "toml",
+    ".md": "markdown",
+    ".sql": "sql",
+    ".html": "html",
+    ".css": "css",
+    ".xml": "xml",
+    ".txt": "text",
+    ".csv": "csv",
+    ".eml": "email",
 }
 
 
@@ -225,22 +249,22 @@ def parse_unified_diff(text: str) -> list[FileDiff]:
             cur["status"] = "removed"
             continue
         if line.startswith("rename from "):
-            cur["old_path"] = line[len("rename from "):]
+            cur["old_path"] = line[len("rename from ") :]
             cur["status"] = "renamed"
             continue
         if line.startswith("rename to "):
-            cur["path"] = line[len("rename to "):]
+            cur["path"] = line[len("rename to ") :]
             cur["status"] = "renamed"
             continue
         if line.startswith(("old mode ", "new mode ")):
             file_mode_changed = True
             continue
         if line.startswith("copy from "):
-            cur["old_path"] = line[len("copy from "):]
+            cur["old_path"] = line[len("copy from ") :]
             cur["status"] = "copied"
             continue
         if line.startswith("copy to "):
-            cur["path"] = line[len("copy to "):]
+            cur["path"] = line[len("copy to ") :]
             cur["status"] = "copied"
             continue
         if line.startswith(("index ", "similarity index ", "dissimilarity index ", "GIT binary patch")):
@@ -325,21 +349,36 @@ def parse_unified_diff(text: str) -> list[FileDiff]:
         content = line[1:]
         if kind == "+":
             seen_lines += 1
-            hunk = hunk.model_copy(update={"lines": [
-                *hunk.lines, DiffLine(kind="add", old_no=None, new_no=new_no, text=content),
-            ]})
+            hunk = hunk.model_copy(
+                update={
+                    "lines": [
+                        *hunk.lines,
+                        DiffLine(kind="add", old_no=None, new_no=new_no, text=content),
+                    ]
+                }
+            )
             new_no += 1
         elif kind == "-":
             seen_lines += 1
-            hunk = hunk.model_copy(update={"lines": [
-                *hunk.lines, DiffLine(kind="del", old_no=old_no, new_no=None, text=content),
-            ]})
+            hunk = hunk.model_copy(
+                update={
+                    "lines": [
+                        *hunk.lines,
+                        DiffLine(kind="del", old_no=old_no, new_no=None, text=content),
+                    ]
+                }
+            )
             old_no += 1
         elif kind == " ":
             seen_lines += 1
-            hunk = hunk.model_copy(update={"lines": [
-                *hunk.lines, DiffLine(kind="ctx", old_no=old_no, new_no=new_no, text=content),
-            ]})
+            hunk = hunk.model_copy(
+                update={
+                    "lines": [
+                        *hunk.lines,
+                        DiffLine(kind="ctx", old_no=old_no, new_no=new_no, text=content),
+                    ]
+                }
+            )
             old_no += 1
             new_no += 1
         else:
@@ -349,9 +388,7 @@ def parse_unified_diff(text: str) -> list[FileDiff]:
     return files
 
 
-def build_commentable(
-    files: list[FileDiff], *, max_lines: int = MAX_COMMENT_LINES
-) -> CommentableIndex:
+def build_commentable(files: list[FileDiff], *, max_lines: int = MAX_COMMENT_LINES) -> CommentableIndex:
     """Build the index that decides whether a finding can be anchored to a line.
 
     Anchoring is deliberately conservative: a line is anchorable only when it appears in the diff
@@ -438,8 +475,11 @@ def unified_from_sides(
     ops = diff_lines(old_text.replace("\r\n", "\n"), new_text.replace("\r\n", "\n"))
     if not any(k != " " for k, _ in ops):
         return ""
-    out = [f"diff --git a/{a} b/{b}", f"--- {'/dev/null' if a == DEV_NULL else 'a/' + a}",
-           f"+++ {'/dev/null' if b == DEV_NULL else 'b/' + b}"]
+    out = [
+        f"diff --git a/{a} b/{b}",
+        f"--- {'/dev/null' if a == DEV_NULL else 'a/' + a}",
+        f"+++ {'/dev/null' if b == DEV_NULL else 'b/' + b}",
+    ]
 
     changed = [i for i, (k, _) in enumerate(ops) if k != " "]
     groups: list[tuple[int, int]] = []
@@ -486,21 +526,47 @@ def file_diff_from_sides(
     # because the renderer replaces it, so the round trip stays meaningful.)
     if "\x00" in old_text or "\x00" in new_text:
         status = "added" if old_path is None else ("removed" if new_path is None else "binary")
-        return FileDiff(path=name, old_path=old_path, status=status, additions=0, deletions=0,
-                        is_binary=True, is_generated=False, language=None, hunks=[],
-                        notes=["binary"])
+        return FileDiff(
+            path=name,
+            old_path=old_path,
+            status=status,
+            additions=0,
+            deletions=0,
+            is_binary=True,
+            is_generated=False,
+            language=None,
+            hunks=[],
+            notes=["binary"],
+        )
     is_binary = detect_binary(old_text) or detect_binary(new_text)
     text = unified_from_sides(old_path, new_path, old_text, new_text, context=context)
     if not text:
-        return FileDiff(path=name, old_path=old_path, status="modified", additions=0,
-                        deletions=0, is_binary=is_binary, is_generated=False,
-                        language=_language(name), hunks=[])
+        return FileDiff(
+            path=name,
+            old_path=old_path,
+            status="modified",
+            additions=0,
+            deletions=0,
+            is_binary=is_binary,
+            is_generated=False,
+            language=_language(name),
+            hunks=[],
+        )
     parsed = parse_unified_diff(text)
     if parsed:
         fd = parsed[0]
         return fd.model_copy(update={"is_binary": is_binary}) if is_binary else fd
-    return FileDiff(path=name, old_path=old_path, status="modified", additions=0, deletions=0,
-                    is_binary=is_binary, is_generated=False, language=_language(name), hunks=[])
+    return FileDiff(
+        path=name,
+        old_path=old_path,
+        status="modified",
+        additions=0,
+        deletions=0,
+        is_binary=is_binary,
+        is_generated=False,
+        language=_language(name),
+        hunks=[],
+    )
 
 
 def count_changed_lines(files: list[FileDiff]) -> tuple[int, int]:
@@ -558,7 +624,14 @@ def is_valid_write_path(path: str) -> bool:
 
 
 __all__ = [
-    "DEV_NULL", "MAX_COMMENT_LINES", "build_commentable", "count_changed_lines", "detect_binary",
-    "diff_lines", "file_diff_from_sides", "is_valid_write_path", "parse_unified_diff",
+    "DEV_NULL",
+    "MAX_COMMENT_LINES",
+    "build_commentable",
+    "count_changed_lines",
+    "detect_binary",
+    "diff_lines",
+    "file_diff_from_sides",
+    "is_valid_write_path",
+    "parse_unified_diff",
     "unified_from_sides",
 ]

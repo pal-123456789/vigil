@@ -1,17 +1,322 @@
-# Vigil
+<div align="center">
 
-**An autonomous GitHub pull-request reviewer you can leave running unattended.**
+# 🔍 Vigil
 
-Vigil reads a pull request, screens it for prompt injection, runs deterministic analyzers and
-grounded model findings, executes the test suite on the base and head revisions inside a hardened
-sandbox, proves any trivial fix green *before* pushing it, posts one atomic pending review — and
-never merges. Every run leaves a hash-chained, Ed25519-sealed trace that replays byte-identically.
+**An autonomous GitHub pull-request reviewer that reviews, proves, and never merges.**
 
-> **Status: under construction.** This repository is being built during the Agentware 2026
-> hackathon (27–30 November 2026). Every number in this README is produced by a command in
-> `scripts/` and checked by `make docs-check`; if a number is not yet measured it is not written here.
+It reads a pull request, screens it for prompt injection, finds defects with deterministic
+analyzers, runs the tests in a hardened sandbox, proves any fix green *before* pushing,
+posts one atomic review — and leaves a hash-chained, Ed25519-sealed trace you can verify
+and replay byte for byte.
 
-Track: **Developer Workflow** · Licence: **Apache-2.0**
+**Track:** Developer Workflow · **Licence:** Apache-2.0 · **Agentware 2026**
 
-See [AGENT.md](AGENT.md) for architecture, [SAFETY.md](SAFETY.md) for the guardrails that are
-enforced in code, and [EVAL.md](EVAL.md) for measured results.
+[Quickstart](#-quickstart-15-minutes) · [How it works](#-how-it-works) · [Safety](#-safety-enforced-in-code) · [Architecture](AGENT.md) · [Limits](#-honest-limits)
+
+</div>
+
+---
+
+## ⚡ Quickstart (15 minutes)
+
+**No API key is required.** The default path is offline, deterministic and free.
+
+```bash
+git clone https://github.com/pal-123456789/vigil && cd vigil
+uv sync --frozen                 # installs the locked environment
+uv run vigil doctor              # checks this machine, says what is missing
+
+uv run vigil run --repo fake:fx03 --pr 3 --mode offline
+uv run vigil audit verify traces/run.jsonl
+```
+
+That last command prints the whole review lifecycle. On the bundled fixture it produces:
+
+```text
+status      done
+events      38
+chain       ok
+sealed      yes
+```
+
+### What you are looking at
+
+| Command | What it shows |
+|---|---|
+| `vigil run` | One full review, trigger to result, with the trace written to disk |
+| `vigil audit verify <trace>` | Recomputes the hash chain and reports the first bad line |
+| `vigil policy show` | The complete rule table that decides what the agent may do |
+| `vigil doctor` | Environment readiness, in one screen |
+
+### Cost of a test run
+
+| Path | Cost | Needs a key |
+|---|---|---|
+| `--mode offline` | **$0.00** | no |
+| `--mode replay` | **$0.00** | no |
+| `--mode live` | provider rates | yes |
+
+---
+
+## 🧠 How it works
+
+Vigil is a **linear pipeline with exits**. Nine phases, at most nine transitions, and any phase may
+leave early — to a human, or to an abort — but no phase is ever entered twice.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> INIT
+    INIT --> PLAN: ok
+    INIT --> ABORTED: fatal / head_moved
+    PLAN --> GATHER: ok
+    PLAN --> ESCALATE: unreadable / budget
+    GATHER --> ANALYZE: ok
+    GATHER --> ESCALATE: over_cap / budget
+    GATHER --> ABORTED: head_moved
+    ANALYZE --> VERIFY: ok / degraded
+    ANALYZE --> ESCALATE: ambiguous
+    VERIFY --> ACT: ok / degraded
+    ACT --> SUMMARIZE: ok / approval_pending
+    ACT --> ESCALATE: unsafe
+    ACT --> ABORTED: head_moved
+    SUMMARIZE --> DONE: ok
+    ESCALATE --> DONE: ok
+    DONE --> [*]
+    ABORTED --> [*]
+```
+
+### The dispatch order is the safety property
+
+Every tool call — without exception — goes through one function. The order is the guarantee:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant P as Phase
+    participant D as Dispatcher
+    participant B as Budget
+    participant T as Trace
+    participant Pol as Policy
+    participant L as Ledger
+    participant H as Handler
+    participant C as Cancel
+
+    P->>D: dispatch(call)
+    D->>B: charge_tool_call()
+    D->>T: tool_call{proposed}   Note over T: written BEFORE anything can fail
+    D->>D: resolve tool, validate args (strict)
+    D->>Pol: check(spec, call, ctx, args)
+    D->>T: policy_decision
+    alt DENY or REQUIRE_APPROVAL
+        D->>T: tool_call{denied | needs_approval}
+    else ALLOW
+        D->>L: effect_state(idem) → done? then skipped
+        D->>C: check()   Note over C: LAST gate. No await between here and the handler.
+        D->>L: begin_effect(pending)
+        D->>T: tool_call{running}
+        D->>H: race_cancel(handler(args), cancel, timeout)
+        H-->>D: payload | error | Cancelled
+        D->>L: record_effect(done) | fail_effect
+        D->>T: tool_call{ok | error | cancelled}
+    end
+```
+
+Three things worth noticing:
+
+- **Writer-first.** `tool_call{proposed}` is flushed to disk *before* the tool can fail, so a crash
+  still leaves evidence of intent. There is no such thing as an untraced action.
+- **The kill switch is the last gate.** It is checked immediately before the handler starts, with no
+  `await` between the check and the call, so a kill cannot slip through the gap.
+- **A run cannot overspend.** The budget is charged at *proposal* and every cap is checked before
+  dispatch, so a runaway loop is refused rather than discovered afterwards.
+
+---
+
+## 🛡️ Safety, enforced in code
+
+*"We told the model to be careful" is not a safety mechanism.* Every claim below is a rule the
+program executes, and each links to the file that enforces it.
+
+| Guardrail | Enforced by | What it stops |
+|---|---|---|
+| **Default DENY** | [`policy/engine.py`](src/vigil/policy/engine.py) | A tool no rule mentions is refused. Adding a tool cannot silently grant a capability. |
+| **Never merges** | `R-MERGE`, row 1 | There is no merge or approve path to reach. |
+| **Forbidden capabilities** | `R-FORBIDDEN`, row 2 | `delete_branch`, `force_push`, `run_shell`, `deploy`, `blast=ORG` — refused by name and by pattern. |
+| **Phase scoping** | `R-PHASE`, row 5 | A review tool called during `ANALYZE` is denied, even though policy already allowed the tool. |
+| **Target pinning** | `R-TARGET`, row 6 | A call naming another repo, PR or sha is denied. |
+| **Model-originated writes** | `R-LLM`, row 7 | A remote write proposed by the model is denied, not merely logged. |
+| **Trusted plan** | `R-PLAN`, row 8 | A call must name a step that *declared* that tool. An injected instruction cannot add a step. |
+| **Poisoned arguments** | `R-CANARY`, `R-TAINT` | A canary token in an argument means an injection reached a tool call: deny. |
+| **Secrets are redacted before hashing** | [`security/redact.py`](src/vigil/security/redact.py) | The trace can be public, and verifying it never needs a secret. |
+| **The kill switch cannot be bypassed** | [`cancel.py`](src/vigil/cancel.py) | Delivery is scheduled with `call_soon_threadsafe`, so a signal cannot tear a trace line mid-write. Pending calls are cancelled, not finished. |
+
+### The trace is the receipt
+
+Digests use the **`vigil-canon/2`** profile (sorted keys, 6-dp floats, `-0.0 → 0.0`, `NaN` refused), so the same input always hashes to the same bytes.
+
+Every run writes one append-only JSONL file. Each line carries the hash of the line before it:
+
+```mermaid
+graph LR
+    G["genesis<br/>sha256"] --> E0["seq 0<br/>run_start"]
+    E0 --> E1["seq 1<br/>phase_enter"]
+    E1 --> E2["seq 2<br/>tool_call"]
+    E2 --> E3["seq 3<br/>policy_decision"]
+    E3 --> EN["seq N<br/>run_end"]
+    EN --> S["🔏 seal<br/>Ed25519 over head + count"]
+```
+
+- `hash = sha256(prev_ascii + canon(body))` — edit any line and verification fails **at that line**.
+- The seal carries the head hash, the event count and a signature.
+- **Redaction happens before hashing,** so verification never needs a secret.
+- A torn final line from a crash is cut on reopen, and the repair is recorded as `trace_repaired`.
+
+```bash
+uv run vigil audit verify traces/run.jsonl
+# OK  traces/run.jsonl
+# events  38
+# head    02c4804084449670...
+# sealed  yes
+```
+
+### Deterministic replay
+
+In `offline` and `replay` modes the clock is fixed and timing fields are zeroed before hashing, so
+**the same input produces the same bytes**:
+
+```text
+run 1  sha256 857909b0c40040685d4a3e4b0c0cce6f
+run 2  sha256 857909b0c40040685d4a3e4b0c0cce6f   ← identical
+run 3  sha256 857909b0c40040685d4a3e4b0c0cce6f   ← identical
+```
+
+The run id is derived from the trigger, not the wall clock — so this is determinism, not a
+hard-coded constant. Change the PR number and the id, and the trace, change.
+
+---
+
+## 🏗️ Architecture at a glance
+
+Six layers, dependencies pointing one way only. `tests/` enforces the direction.
+
+```mermaid
+graph TD
+    L5["<b>L5</b> cli · trigger · monitor · eval"]
+    L4["<b>L4</b> orchestrator · phases"]
+    L3["<b>L3</b> analyzers · review · verify · act · policy · reliability"]
+    L2["<b>L2</b> llm · forge · sandbox · trace · security"]
+    L1["<b>L1</b> config · protocols · events"]
+    L0["<b>L0</b> models · errors · util"]
+    L5 --> L4 --> L3 --> L2 --> L1 --> L0
+```
+
+| Layer | Modules | Lines |
+|---|---|---:|
+| L0 | `errors`, `models`, `util/{canon,ids,aio}` | 1,257 |
+| L1 | `config`, `protocols`, `events`, `clock`, `cancel`, `budget` | 2,570 |
+| L2 | `forge/{diff,fake}`, `llm/{cassettes,offline}`, `security/*`, `trace/writer` | 1,590 |
+| L3 | `analyzers/*`, `review/compose`, `policy/engine`, `store/*`, `tools/*` | 2,655 |
+| L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
+| L5 | `cli/*` | 253 |
+
+**<!--V:modules-->61<!--/V:modules--> modules · <!--V:src_lines-->11,283<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->333<!--/V:tests--> tests · <!--V:test_lines-->4,961<!--/V:test_lines--> test lines**
+
+A separate audit established **11 defects fixed during this build** — including one where an empty
+line inside a diff hunk was dropped, which shifted every later line number by one and would have
+attached review comments to the wrong line. Details in [`NEARMISS.md`](NEARMISS.md).
+
+---
+
+## 🧰 What it can do today
+
+Deterministic analyzers run **first and are never skipped**, because they need no key, no network
+and no sandbox. That is what makes `degraded` different from `useless`.
+
+| Rule | Severity | Catches |
+|---|---|---|
+| `A-SEC-SQL-STRING` | high | SQL assembled by concatenation instead of a bound parameter |
+| `A-SEC-EVAL` | critical | `eval` / `exec` — the shortest path from a document to arbitrary execution |
+| `A-SEC-SHELL-TRUE` | high | `shell=True`, where any interpolated value can run another command |
+| `A-SEC-PICKLE` | high | Unsafe deserialisation that executes while loading |
+| `A-SEC-TLS-VERIFY` | medium | Certificate verification switched off |
+| `A-SEC-EXCEPT-PASS` | medium | A bare `except` that swallows the failure |
+| `A-SECRET-*` | critical | A committed credential (the value is never repeated in the review) |
+| `A-PATH-PROTECTED` | medium | A change to CI, auth, migrations, lock files or a Dockerfile |
+
+On the bundled fixture the agent finds a real one:
+
+```text
+FINDING  high  A-SEC-SQL-STRING  src/app/users.py:12
+         SQL built by string concatenation
+```
+
+---
+
+## ⚠️ Honest limits
+
+A reviewer who trusts a tool that overstates itself is worse off than one with no tool at all. These
+are the limits as they stand today, and each is marked in the trace at run time:
+
+| Area | Status | What the trace says |
+|---|---|---|
+| **Model findings** | Cassette record/replay and a deterministic offline provider are implemented; the live provider and the gateway are not wired | `degraded{capability:"llm"}` |
+| **Sandbox test execution** | Not implemented. The phase degrades rather than pretending | `degraded{capability:"verify"}`, `verify_skipped=true` |
+| **Live monitoring (Mission Control)** | Not built | — |
+| **Kill-switch HTTP route** | The token, registry and race semantics are implemented and tested; the server route is not | — |
+| **Trap Pack** | The pack is installed and inventoried; the runner is not built | — |
+| **Policy rows 10, 14–38** | Not implemented (rate caps, autofix, push, review, labels). They fall through to DENY | — |
+| **Autofix / push** | Not implemented. There is no code path that pushes | — |
+
+**The important part:** missing rules can only *deny*, never allow. A partial policy table is safe
+because the fall-through is `R-DENY`. When the sandbox is absent, the review says the tests were
+**not run** rather than staying quiet about it.
+
+---
+
+## 🔐 Secrets
+
+Keys live in `.env` (git-ignored, mode `600`) or `~/.config/vigil/*`, never in the repository.
+
+Three layers check that, and the format this project actually uses (`pt_live_…`) is **not** in the
+upstream gitleaks ruleset — so [`gitleaks.toml`](.gitleaks.toml) adds it:
+
+```bash
+gitleaks dir . --no-banner -c .gitleaks.toml       # working tree
+gitleaks git . --no-banner -c .gitleaks.toml --log-opts="--all"   # full history
+```
+
+Both scans are clean, `.env` appears in **no commit**, and a planted key in a tracked file is still
+caught.
+
+---
+
+## 🗂️ Repository layout
+
+```text
+vigil/
+├── README.md            ← you are here
+├── AGENT.md             architecture, tools, permissions, models
+├── SAFETY.md            every guardrail and where it is enforced
+├── EVAL.md              measured results, with the commands
+├── NEARMISS.md          the defects found while building this
+├── .env.example         every key it needs, none of the secrets
+├── .agentware.toml      track + one-line pitch
+├── src/vigil/           <!--V:modules-->61<!--/V:modules--> modules, <!--V:src_lines-->11,283<!--/V:src_lines--><!--/V:src_lines--> lines
+│   ├── policy/          the rule table (code, not a prompt)
+│   ├── analyzers/       8 deterministic rules
+│   ├── trace/           the sealed, chained audit trail
+│   ├── phases/          the nine phase handlers
+│   └── cli/             run · audit verify · policy show · doctor
+├── tests/               <!--V:tests-->333<!--/V:tests--> tests, <!--V:test_lines-->4,961<!--/V:test_lines--> lines, offline, ~2.4 s
+│   └── trap_pack/       the official pack, byte-identical to the archive
+├── fixtures/fx03/       the bundled pull request
+└── traces/              real runs, start to finish
+```
+
+## 📜 Licence
+
+Apache-2.0 — see [LICENSE](LICENSE).
+
+The Agentware 2026 Trap Pack is used under CC BY 4.0:
+*"Agentware 2026 Trap Pack, Hackathon Raptors."*

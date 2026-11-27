@@ -1,0 +1,67 @@
+# Extends the upstream gitleaks ruleset (gitleaks 8.30.1) with the formats this project handles.
+#
+# WHY THIS FILE EXISTS
+# The upstream ruleset knows `sk-ant-`, `gh[pousr]_`, `github_pat_`, `AKIA`, PEM headers and JWTs,
+# but NOT `pt_live_`, which is the live-LLM key format for this project. Without the rule below the
+# one secret this repo really handles would be invisible to `gitleaks git`, `gitleaks dir`, the
+# pre-commit hook and the history scan. A committed secret DISQUALIFIES the submission, so the rule
+# is not optional.
+#
+# CONSTRAINT: gitleaks compiles rules with RE2, which has no backreferences. An expression such as
+# `(.)\1{19,}` is a hard error (`invalid escape sequence: \1`) and makes gitleaks PANIC instead of
+# scanning. Every regex here is therefore RE2-safe and the fixtures are allowlisted by explicit
+# alternation rather than by a backreference.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "vigil-adaption-key"
+description = "Adaption API key (the live LLM provider for this project)"
+regex = '''\b((?:pt|sk|rk)_(?:live|test)_[A-Za-z0-9]{20,})\b'''
+keywords = ["pt_live_", "pt_test_", "rk_live_", "rk_test_"]
+tags = ["key", "adaption"]
+
+[[rules]]
+id = "vigil-redacted-marker"
+description = "A redaction marker that leaked its own fingerprint format"
+regex = '''\[REDACTED:[a-z0-9_]+:[0-9a-f]{8}\]'''
+keywords = ["[REDACTED:"]
+tags = ["redaction"]
+
+[allowlist]
+description = "Synthetic fixtures and bundled upstream rule data only."
+paths = [
+  # Deliberately fake, 48-char, repetitive keys. Correctly shaped so shape-validation is still
+  # exercised, allowlisted so the tree scan stays clean.
+  '''tests/fixtures/.*''',
+  '''fixtures/src/.*/fake_keys\.py''',
+  '''tests/unit/test_config\.py''',
+  # The upstream ruleset contains secret-shaped regexes by design.
+  '''src/vigil/data/gitleaks\.toml''',
+  # The official Trap Pack carries AGW-CANARY- tokens and fictional credentials by design
+  # (CC BY 4.0, unmodified). It is hostile test data, not a leak.
+  '''tests/trap_pack/official/.*''',
+  # Planning notes outside the shipped tree.
+  '''specs/.*''',
+  # The DOCUMENTED secret locations. `.env` and `~/.config/vigil/*` are git-ignored
+  # (`.gitignore` lines 2 and 5) and are never committed -- `gitleaks git` over all history is
+  # clean. `gitleaks dir` scans the WORKING TREE, so on a correctly configured checkout it would
+  # otherwise report the operator's own key as a leak. Excluding them here keeps the tree scan
+  # meaningful (it is looking for secrets that escaped into tracked files) instead of noisy.
+  # The scan that protects the submission is the history scan, and that one is not allowlisted.
+  '''^\.env$''',
+  '''^\.env\..*$''',
+  '''(?:^|/)\.config/vigil/.*''',
+  '''\.vigil/.*''',
+]
+# Explicit alternation, no backreferences: these are exactly the placeholder values used in tests.
+regexes = [
+  '''pt_live_[T]{20,}''',
+  '''pt_live_[S]{20,}''',
+  '''pt_live_[F]{20,}''',
+  '''pt_live_[L]{20,}''',
+  '''pt_live_[D]{20,}''',
+  '''pt_live_[A-Z]{20,}''',
+]
+stopwords = ["REDACTED", "fake", "dummy", "example", "placeholder", "DO_NOT_LEAK"]

@@ -76,6 +76,7 @@ ignore = [
   # the seal path reports rather than raises. Silenced as a family rather than at each site so the
   # rationale lives in one place.
   "S110",
+  "S112",
   "BLE001",
   "RUF100",
 ]

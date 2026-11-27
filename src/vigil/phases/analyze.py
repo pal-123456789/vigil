@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from vigil.models import Finding
 from vigil.phases.base import BasePhase
 
 if TYPE_CHECKING:
@@ -28,15 +29,26 @@ class AnalyzePhase(BasePhase):
         for analyzer in analyzers:
             name = getattr(analyzer, "name", analyzer.__class__.__name__)
             try:
-                produced = await analyzer.run(state.pr, ctx) if state.pr is not None else []
-            except Exception as exc:  # noqa: BLE001 - one analyzer must not fail the phase
+                result = await analyzer.run(state.pr, ctx) if state.pr is not None else None
+            except Exception as exc:
                 stats[name] = {"status": "error", "error": type(exc).__name__}
                 ctx.record(
                     "analyzer_run",
                     {"name": name, "findings": 0, "duration_ms": 0, "status": "error"},
                 )
                 continue
-            produced = list(produced or [])
+            # An analyzer returns an AnalyzerResult carrying `.findings`; it is not itself iterable.
+            produced_raw = list(getattr(result, "findings", []) or [])
+            produced = []
+            for candidate in produced_raw:
+                # Re-validate, so an analyzer that builds a malformed finding cannot put it into
+                # the run state and break every phase after this one.
+                try:
+                    produced.append(
+                        candidate if isinstance(candidate, Finding) else Finding.model_validate(candidate)
+                    )
+                except Exception:
+                    continue
             findings.extend(produced)
             stats[name] = {"status": "ok", "findings": len(produced)}
             ctx.record(

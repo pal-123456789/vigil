@@ -125,6 +125,16 @@ def build_run(
 
         reg = ToolRegistry()
         register_read_tools(reg)
+    # Analyzers are wired by default: they need no key, no network and no sandbox, so a run always
+    # produces findings even when the model or the sandbox is unavailable.
+    if deps is None:
+        deps = ToolDeps()
+    if not getattr(deps, "analyzers", None):
+        # Analyzers need no key, no network and no sandbox, so they are always present: a run
+        # produces findings even when the model or the sandbox is unavailable.
+        from vigil.analyzers import default_analyzers
+
+        deps.analyzers = default_analyzers()
     pol = policy or PolicyEngine()
 
     ctx = build_context(

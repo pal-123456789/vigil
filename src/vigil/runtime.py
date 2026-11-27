@@ -34,8 +34,7 @@ from vigil.models import (
 from vigil.util.ids import call_id
 
 if TYPE_CHECKING:  # structural only, so this module imports in any order
-    from vigil.cancel import CancelToken
-    from vigil.clock import Clock
+    pass
 
 
 # --------------------------------------------------------------------------- #
@@ -139,9 +138,9 @@ class RunContext:
         if self.bus is not None:
             try:
                 self.bus.publish(ev)
-            except Exception:  # noqa: BLE001 - a live-monitor subscriber must never fail a run
-                # Mission Control is a viewer. If it breaks, the run continues and the trace --
-                # which is the actual audit trail -- is already written.
+            except Exception:  # noqa: BLE001, S110 - a viewer must never fail a job
+                # Mission Control is a viewer, not the audit trail. If it breaks, the run
+                # continues and the trace -- which IS the audit trail -- is already written.
                 pass
         return ev
 

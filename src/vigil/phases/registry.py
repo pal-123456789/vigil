@@ -17,8 +17,14 @@ from vigil.phases.verify import VerifyPhase
 def default_phases() -> dict[str, Any]:
     """The eight handlers, keyed by phase name."""
     handlers = (
-        InitPhase(), PlanPhase(), GatherPhase(), AnalyzePhase(),
-        VerifyPhase(), ActPhase(), SummarizePhase(), EscalatePhase(),
+        InitPhase(),
+        PlanPhase(),
+        GatherPhase(),
+        AnalyzePhase(),
+        VerifyPhase(),
+        ActPhase(),
+        SummarizePhase(),
+        EscalatePhase(),
     )
     return {h.phase: h for h in handlers}
 

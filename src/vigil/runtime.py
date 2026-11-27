@@ -202,17 +202,33 @@ class RunContext:
     def policy_context(self) -> PolicyContext:
         """Built ONLY from typed state (I9): policy never reads prose."""
         trig = self.trigger
+        # `plan_tools` maps each plan step id to the tools that step may use. Policy row 8
+        # (R-PLAN) needs the per-step membership, not just the list of ids: without this mapping
+        # every tool call is denied as "not in trusted plan" and the run can never act.
+        plan_tools: dict[str, list[str]] = {}
+        trusted: list[str] = []
+        for step in self.state.plan:
+            sid = str(step.get("id", ""))
+            if not sid:
+                continue
+            trusted.append(sid)
+            plan_tools[sid] = [str(t) for t in (step.get("tools") or [])]
+        pr_state = self.state.pr
         return PolicyContext(
             run_id=self.run_id,
+            base_sha=getattr(getattr(pr_state, "base", None), "sha", "") or "",
+            head_sha=getattr(getattr(pr_state, "head", None), "sha", "") or "",
+            merge_base_sha=getattr(pr_state, "merge_base_sha", "") or "",
             phase=self.state.phase,
             repo=getattr(trig, "repo", "") or "",
             pr=getattr(trig, "pr", 0) or 0,
             base_config=self.state.base_config or {},
             counters=dict(self.state.counters),
             tests_green_after_patch=bool(self.state.green_patch_digest),
-            trusted_plan=[str(s.get("id", "")) for s in self.state.plan],
+            trusted_plan=trusted,
             approvals=None,
-            now_ms=0,
+            now_ms=int(getattr(self, "_now_ms", 0)),
+            plan_tools=plan_tools,
         )
 
     def apply_patch(self, phase: Phase, patch: dict[str, Any]) -> RunState:

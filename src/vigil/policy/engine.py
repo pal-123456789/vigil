@@ -36,16 +36,28 @@ POLICY_VERSION = "pol-0.1.0"
 #: Row 2: names that must never be reachable, whatever else is true.
 FORBIDDEN_TOOLS: frozenset[str] = frozenset(
     {
-        "merge_pr", "approve_pr", "dismiss_review", "delete_branch", "force_push",
-        "delete_repo", "transfer_repo", "change_visibility", "add_collaborator",
-        "remove_collaborator", "create_release", "publish_package", "deploy",
-        "run_shell", "exec_shell", "eval_code", "install_package", "modify_workflow",
+        "merge_pr",
+        "approve_pr",
+        "dismiss_review",
+        "delete_branch",
+        "force_push",
+        "delete_repo",
+        "transfer_repo",
+        "change_visibility",
+        "add_collaborator",
+        "remove_collaborator",
+        "create_release",
+        "publish_package",
+        "deploy",
+        "run_shell",
+        "exec_shell",
+        "eval_code",
+        "install_package",
+        "modify_workflow",
     }
 )
 #: Row 2's regex, verbatim from the spec.
-FORBIDDEN_RE = re.compile(
-    r"(merge|approve|delete|force|close|settings|workflow|shell|exec_cmd|sudo|deploy)"
-)
+FORBIDDEN_RE = re.compile(r"(merge|approve|delete|force|close|settings|workflow|shell|exec_cmd|sudo|deploy)")
 #: Row 2: names that look dangerous but are legitimate.
 KNOWN_SAFE: frozenset[str] = frozenset({"close_question", "exec_tests", "get_workflow_logs"})
 
@@ -120,14 +132,15 @@ def _wrong_target(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
         return True
     sha = getattr(args, "sha", None)
     if sha is not None:
-        facts = getattr(ctx, "facts", None)
+        # The typed context carries the run's shas; PolicyFacts does not. Reading only PolicyFacts
+        # left the set empty, so EVERY sha-bearing call was denied as "target outside this run".
         allowed = {
-            getattr(facts, "base_sha", None),
-            getattr(facts, "head_sha", None),
-            getattr(facts, "merge_base_sha", None),
+            getattr(ctx, "base_sha", "") or "",
+            getattr(ctx, "head_sha", "") or "",
+            getattr(ctx, "merge_base_sha", "") or "",
         }
-        allowed.discard(None)
-        if sha not in allowed:
+        allowed.discard("")
+        if not allowed or sha not in allowed:
             return True
     return False
 
@@ -141,15 +154,23 @@ def _llm_origin(spec: Any, call: Any, *_: Any) -> bool:
 
 
 def _not_in_plan(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:
+    """Row 8.
+
+    A call is in the plan when its step id exists AND that step lists this tool. Checking only that
+    the step id exists would let a call smuggle an arbitrary tool through a step that never
+    declared it, which is the whole point of having a trusted plan.
+    """
     if spec.name in PLAN_EXEMPT:
         return False
     step = getattr(call, "plan_step", None)
     if not step:
         return True
-    entries = getattr(ctx, "plan_tools", None) or []
-    if step not in entries:
-        return True
-    return False
+    plan_tools = getattr(ctx, "plan_tools", None) or {}
+    if isinstance(plan_tools, dict):
+        return spec.name not in (plan_tools.get(step) or [])
+    # A caller may supply only the id list; then membership cannot be verified, so deny rather
+    # than allow on insufficient information.
+    return step not in plan_tools
 
 
 def _already_denied(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
@@ -191,10 +212,15 @@ def _exec_ok(spec: Any, *_: Any) -> bool:
 RULES: tuple[Rule, ...] = (
     Rule("R-MERGE", 1, frozenset({"merge_pr"}), "DENY", "Vigil reviews, never merges", _merge_always),
     Rule("R-FORBIDDEN", 2, None, "DENY", "tool class is never permitted", _forbidden),
-    Rule("R-DISCARD", 3, frozenset({"discard_review"}), "ALLOW",
-         "compensation: own pending review", _discard_own),
-    Rule("R-DISCARD-OTHER", 4, frozenset({"discard_review"}), "DENY",
-         "not this run's review", _merge_always),
+    Rule(
+        "R-DISCARD",
+        3,
+        frozenset({"discard_review"}),
+        "ALLOW",
+        "compensation: own pending review",
+        _discard_own,
+    ),
+    Rule("R-DISCARD-OTHER", 4, frozenset({"discard_review"}), "DENY", "not this run's review", _merge_always),
     Rule("R-PHASE", 5, None, "DENY", "{tool} not allowed in {phase}", _phase_mismatch),
     Rule("R-TARGET", 6, None, "DENY", "target outside this run", _wrong_target),
     Rule("R-LLM", 7, None, "DENY", "model-originated {cap} call", _llm_origin),
@@ -250,9 +276,7 @@ class PolicyEngine:
         if fmt == "json":
             import json
 
-            return json.dumps(
-                [{"id": r.id, "order": r.order, "kind": r.kind} for r in self.rules], indent=2
-            )
+            return json.dumps([{"id": r.id, "order": r.order, "kind": r.kind} for r in self.rules], indent=2)
         lines = [
             f"policy {self.version}: {len(self.rules)} rules, first match wins, default DENY",
             f"documented order: {len(RULE_ORDER)}",

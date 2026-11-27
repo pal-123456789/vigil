@@ -185,9 +185,20 @@ class TraceWriter:
             return ev
 
     def _redact(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Normalise timing, then redact secrets -- both BEFORE the hash.
+
+        Timing must be zeroed under a fixed clock or two identical runs differ in `duration_ms`
+        and the trace is no longer byte-identical. That is not a cosmetic difference: the replay
+        claim is exactly "the same inputs produce the same bytes".
+        """
+        out = data
+        if getattr(self.clock, "zero_timing", False):
+            normalise = getattr(self.clock, "normalize_timing", None)
+            if normalise is not None:
+                out = normalise(out)
         if self.redactor is None:
-            return data
-        return self.redactor.redact_obj(data)
+            return out
+        return self.redactor.redact_obj(out)
 
     # -- sealing ---------------------------------------------------------------
     def seal(self, status: str, *, signer: Any = None) -> dict[str, Any]:

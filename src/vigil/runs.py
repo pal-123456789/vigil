@@ -116,7 +116,15 @@ def build_run(
 
     trace = TraceWriter(path, run_id=rid, clock=clock, redactor=Redactor(), fsync_every=64)
 
-    reg = registry if registry is not None else ToolRegistry()
+    if registry is not None:
+        reg = registry
+    else:
+        # A run with no tools has an empty plan, and PLAN correctly refuses to invent one. The read
+        # tools are the minimum a run needs to do anything at all, so they are wired by default.
+        from vigil.tools.handlers import register_read_tools
+
+        reg = ToolRegistry()
+        register_read_tools(reg)
     pol = policy or PolicyEngine()
 
     ctx = build_context(

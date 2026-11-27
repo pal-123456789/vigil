@@ -25,11 +25,11 @@ class BasePhase:
 
     #: Which transition event sends THIS phase to ESCALATE, per the MOD-01 §5.1 table.
     ESCALATE_EVENT: ClassVar[dict[str, str]] = {
-        "INIT": "fatal",           # row 3: an invalid trigger is a failure, not an escalation
-        "PLAN": "unreadable",      # row 5
-        "GATHER": "over_cap",      # row 7
-        "ANALYZE": "ambiguous",    # row 11
-        "ACT": "unsafe",           # row 16
+        "INIT": "fatal",  # row 3: an invalid trigger is a failure, not an escalation
+        "PLAN": "unreadable",  # row 5
+        "GATHER": "over_cap",  # row 7
+        "ANALYZE": "ambiguous",  # row 11
+        "ACT": "unsafe",  # row 16
     }
 
     def escalate(self, reason: str, patch: dict[str, Any] | None = None) -> Outcome:

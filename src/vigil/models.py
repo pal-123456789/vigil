@@ -25,12 +25,28 @@ WRITABLE: dict[Phase, frozenset[str]] = {
     "PLAN": frozenset({"plan", "reasons"}),
     "GATHER": frozenset({"pr", "fragments", "reasons", "escalation", "gather", "codeowners", "oncall"}),
     "ANALYZE": frozenset(
-        {"findings", "partial", "reasons", "escalation", "degraded_caps", "analyzer_stats", "size_label", "oncall"}
+        {
+            "findings",
+            "partial",
+            "reasons",
+            "escalation",
+            "degraded_caps",
+            "analyzer_stats",
+            "size_label",
+            "oncall",
+        }
     ),
     "VERIFY": frozenset(
         {
-            "test_runs", "diagnosis", "findings", "verify_done", "verify_skipped",
-            "review_only", "reasons", "degraded_caps", "oncall",
+            "test_runs",
+            "diagnosis",
+            "findings",
+            "verify_done",
+            "verify_skipped",
+            "review_only",
+            "reasons",
+            "degraded_caps",
+            "oncall",
         }
     ),
     "ACT": frozenset({"fixes", "review", "reasons", "escalation", "degraded_caps", "oncall"}),
@@ -697,7 +713,16 @@ class PolicyContext(BaseModel):
     facts: PolicyFacts = Field(default_factory=PolicyFacts)
     inflight: dict[str, str] = {}  # call_id -> tool, from InflightRegistry.snapshot()
     denied_digests: list[str] = []  # args digests denied so far (repeat-deny guard)
-    plan_tools: list[str] = []
+    #: The shas a call's `sha` argument may name. R-TARGET (row 6) compares against these; without
+    #: them the rule denies every sha-bearing tool, because an absent fact cannot match.
+    base_sha: str = ""
+    head_sha: str = ""
+    merge_base_sha: str = ""
+
+    #: Plan step id -> the tools that step may use. MOD-10 row 8 (R-PLAN) needs the per-step
+    #: membership, not just the id list: checking only that the step exists would let a call
+    #: smuggle an arbitrary tool through a step that never declared it.
+    plan_tools: dict[str, list[str]] = {}
     arg_facts: dict[str, Any] = {}
     # MOD-10 row 12 (R-EXEC-NOSANDBOX) reads facts.sandbox_kind, but that fact is MOD-08's
     # SandboxCaps rather than a PolicyFacts field. It is declared here as a typed policy input so

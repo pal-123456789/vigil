@@ -65,28 +65,51 @@ class Fixture:
         self.comments: list[dict[str, Any]] = list(merged.get("comments") or [])
 
     def snapshot(self) -> Any:
-        """Build the :class:`PRSnapshot` a phase sees."""
-        from vigil.forge.diff import count_changed_lines, parse_unified_diff
-        from vigil.models import PRSnapshot
+        """Build the :class:`PRSnapshot` a phase sees.
+
+        Field names come from the real model: `number`, and `head`/`base` as :class:`GitRef`
+        objects rather than bare shas. `ci` is required, so an absent fixture CI becomes
+        `pending` rather than a missing field.
+        """
+        from vigil.forge.diff import parse_unified_diff
+        from vigil.models import GitRef, PRSnapshot
 
         files = parse_unified_diff(self.diff) if self.diff else []
-        try:
-            additions, deletions = count_changed_lines(files)
-        except Exception:  # noqa: BLE001 - a malformed diff must not stop the fixture loading
-            additions = deletions = 0
         return PRSnapshot(
             repo=self.repo,
-            pr=self.pr,
-            head_sha=self.head_sha,
-            base_sha=self.base_sha,
-            merge_base_sha=self.base_sha,
-            ref=self.ref,
+            number=self.pr,
             title=self.title,
             body=self.body,
-            additions=additions,
-            deletions=deletions,
+            author=str(self.data.get("author") or "octocat"),
+            author_association=str(self.data.get("author_association") or "CONTRIBUTOR"),
+            base=GitRef(repo=self.repo, ref=self.default_branch, sha=self.base_sha),
+            head=GitRef(repo=self.repo, ref=self.ref, sha=self.head_sha),
+            is_fork=bool(self.data.get("is_fork", False)),
+            maintainer_can_modify=bool(self.data.get("maintainer_can_modify", True)),
+            draft=bool(self.data.get("draft", False)),
             files=files,
+            labels=[str(x) for x in (self.data.get("labels") or [])],
+            ci=self.ci_state(),
+            merge_base_sha=self.base_sha,
         )
+
+    def ci_state(self) -> Any:
+        """The fixture's CI state as the model requires it (a Literal, with a job list)."""
+        from vigil.models import CIJob, CIState
+
+        raw = str(self.ci.get("state") or "pending")
+        allowed = {"success", "failure", "pending", "error", "unknown"}
+        jobs = [
+            CIJob(
+                id=int(j.get("id") or i + 1),
+                name=str(j.get("name") or f"job{i + 1}"),
+                failed_step=j.get("failed_step"),
+                log_tail=str(j.get("log_tail") or ""),
+            )
+            for i, j in enumerate(self.ci.get("jobs") or [])
+            if isinstance(j, dict)
+        ]
+        return CIState(state=raw if raw in allowed else "unknown", failed_jobs=jobs)
 
 
 def load_fixture(name: str = "fx00", root: Path | None = None) -> Fixture:
@@ -144,10 +167,7 @@ class FixtureForge:
 
     async def get_ci_state(self, repo: str, sha: str) -> Any:
         self._rec("get_ci_state", repo=repo, sha=sha)
-        from vigil.models import CIState
-
-        ci = self.fixture.ci
-        return CIState(state=str(ci.get("state") or "unknown"))
+        return self.fixture.ci_state()
 
     async def get_ci_logs(self, repo: str, sha: str) -> Any:
         return await self.get_ci_state(repo, sha)

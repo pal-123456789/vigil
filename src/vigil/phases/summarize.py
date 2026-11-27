@@ -42,7 +42,9 @@ class SummarizePhase(BasePhase):
 
         ctx.record(
             "review_submitted",
-            {"review_id": getattr(state.review, "id", "") if state.review else "",
-             "comments": len(state.findings)},
+            {
+                "review_id": getattr(state.review, "id", "") if state.review else "",
+                "comments": len(state.findings),
+            },
         )
         return self.ok()

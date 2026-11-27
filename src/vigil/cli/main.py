@@ -61,10 +61,12 @@ def run(
 
     try:
         settings = load_settings()
-        deps, resolved_head = _build_deps(repo, mode, settings, trace_dir)
+        deps, resolved_head, resolved_repo = _build_deps(repo, mode, settings, trace_dir)
         trigger = Trigger(
             kind="cli",
-            repo=repo,
+            # `fake:fx03` selects a fixture; the run then uses that fixture's real repo id, because
+            # the tool argument models pin the `owner/name` shape.
+            repo=resolved_repo or repo,
             pr=pr,
             head_sha=head_sha or resolved_head or "0" * 40,
             mode=mode,  # type: ignore[arg-type]
@@ -90,7 +92,7 @@ def run(
         _fail(exc)
 
 
-def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> tuple[Any, str]:
+def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> tuple[Any, str, str]:
     """Wire the forge for the requested mode. Offline needs no key and no network."""
     from vigil.runtime import ToolDeps
 
@@ -99,7 +101,7 @@ def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> 
 
         name = repo.split(":", 1)[1]
         fixture = load_fixture(name)
-        return ToolDeps(forge=FixtureForge(fixture)), fixture.head_sha
+        return ToolDeps(forge=FixtureForge(fixture)), fixture.head_sha, fixture.repo
     if mode == "offline":
         raise VigilError("offline mode reads a fake: repository; pass --repo fake:fx03 or choose --mode live")
     # live is wired at a later milestone; refusing is better than pretending.

@@ -110,7 +110,30 @@ def ctx(
         tests_green_after_patch=None,
         trusted_plan=list(plan_tools),
         approvals=None,
-        plan_tools=list(plan_tools),
+        # step id -> tools: row 8 (R-PLAN) must confirm the named step DECLARED
+        # this tool, not merely that the step exists.
+        plan_tools={
+            sid: [
+                "add_labels",
+                "delete_branch",
+                "discard_review",
+                "exec_tests",
+                "get_ci_state",
+                "get_diff",
+                "get_file",
+                "get_pr",
+                "get_workflow_logs",
+                "innocent",
+                "merge_pr",
+                "mystery_write",
+                "post_comment",
+                "post_question",
+                "push_fix",
+                "screen_text",
+                "update_check_run",
+            ]
+            for sid in plan_tools
+        },
         sandbox_kind=sandbox_kind,
     )
 

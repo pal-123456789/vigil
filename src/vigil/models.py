@@ -19,7 +19,33 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+#: MOD-01 §4.2 + §4.2.R: which RunState fields a phase may patch.
+WRITABLE: dict[Phase, frozenset[str]] = {
+    "INIT": frozenset({"base_sha", "base_config", "review_only", "reasons", "verify_caps", "answer"}),
+    "PLAN": frozenset({"plan", "reasons"}),
+    "GATHER": frozenset({"pr", "fragments", "reasons", "escalation", "gather", "codeowners", "oncall"}),
+    "ANALYZE": frozenset(
+        {"findings", "partial", "reasons", "escalation", "degraded_caps", "analyzer_stats", "size_label", "oncall"}
+    ),
+    "VERIFY": frozenset(
+        {
+            "test_runs", "diagnosis", "findings", "verify_done", "verify_skipped",
+            "review_only", "reasons", "degraded_caps", "oncall",
+        }
+    ),
+    "ACT": frozenset({"fixes", "review", "reasons", "escalation", "degraded_caps", "oncall"}),
+    "SUMMARIZE": frozenset({"review", "reasons"}),
+    "ESCALATE": frozenset({"review", "reasons"}),
+}
+
+#: Fields no phase may patch; only the orchestrator / RunContext writes these.
+ORCHESTRATOR_ONLY: frozenset[str] = frozenset(
+    {"run_id", "trigger", "mode", "attempt", "phase", "visited", "counters", "fatal", "green_patch_digest"}
+)
+
 __all__ = [
+    "ORCHESTRATOR_ONLY",
+    "WRITABLE",
     "Blast",
     "BudgetLimits",
     "BudgetSnapshot",
@@ -705,14 +731,39 @@ class PolicyDecision(BaseModel):
 
 
 class RunState(BaseModel):
-    """Run-scoped state fields (§12 MOD-01/05/06/08/09/10/19 WRITABLE consolidation).
+    """Run-scoped state: MOD-01 §4.2 base fields plus the §12 MOD-05/06/08/09/10/19 extensions.
 
-    Frozen: the orchestrator patches state through ``PhaseOutcome`` /
-    ``model_copy(update=...)`` rather than assigning to ``ctx.state.*``.
+    Frozen, and patched only through ``PhaseOutcome`` / ``model_copy(update=...)`` -- never by
+    assigning to ``ctx.state.*``. MOD-01 §4.2.R rule 1: every field here is either in at least one
+    ``WRITABLE`` set or in :data:`ORCHESTRATOR_ONLY`, and ``T-01-37`` asserts it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    # -- MOD-01 §4.2 base fields ------------------------------------------------
+    phase: Phase = "INIT"
+    base_sha: str | None = None
+    base_config: dict[str, Any] | None = None  # RepoConfig snapshot (MOD-05 owns the parser)
+    plan: list[dict[str, Any]] = []  # trusted PlanStep list; ids feed PolicyContext.trusted_plan
+    pr: PRSnapshot | None = None  # CommentableIndex is rebuilt on load, never stored
+    fragments: list[Fragment] = []  # texts stored; quarantined stubs kept
+    findings: list[Finding] = []
+    test_runs: list[TestRun] = []
+    diagnosis: Diagnosis | None = None
+    fixes: list[FixOutcome] = []
+    review: ReviewHandle | None = None
+    verify_done: bool = False
+    verify_skipped: bool = False
+    review_only: bool = False
+    partial: bool = False  # budget exhaustion happened
+    escalation: str | None = None  # reason -> status needs_human
+    reasons: list[str] = []  # appended, never removed (status rationale)
+    degraded_caps: list[str] = []  # "llm", "verify", "forge_write", ...
+    fatal: bool = False  # orchestrator only, never patchable
+    counters: dict[str, int] = {}  # successful writes per tool (PolicyContext.counters)
+    visited: list[Phase] = []  # phase history (invariants I5/I8)
+
+    # -- §12 registered extensions ---------------------------------------------
     gather: dict[str, Any] = {}  # MOD-05: gather summary (fragments, links, caps)
     codeowners: list[str] = []  # MOD-09: reviewers resolved from CODEOWNERS
     answer: str | None = None  # MOD-09: the human answer to a posted question

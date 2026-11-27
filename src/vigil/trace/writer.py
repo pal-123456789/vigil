@@ -56,6 +56,7 @@ class TraceWriter:
         self._head_hash = GENESIS
         self._n = 0
         self._sealed = False
+        self._last_phase = "INIT"
         self._fh: Any = None
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # 'xb' would fail on resume; 'a' lets a resumed run append to its own chain.
@@ -80,6 +81,7 @@ class TraceWriter:
             return
         if last.get("kind") == "seal":
             self._sealed = True
+        self._last_phase = str(last.get("phase", "INIT"))
         self._seq = int(last.get("seq", -1))
         self._head_hash = str(last.get("hash", GENESIS))
         self._n = self._seq + 1
@@ -136,6 +138,8 @@ class TraceWriter:
             self._prev = h
             self._head_hash = h
             self._n += 1
+            if kind == "run_end":
+                self._last_phase = phase
             return ev
 
     def _redact(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -173,7 +177,8 @@ class TraceWriter:
                 "ts": self.clock.now_iso(),
                 "mono_ns": self.clock.mono_ns(),
                 "kind": "seal",
-                "phase": "-",
+                # C24: Phase is a closed enum, so the seal inherits the run_end phase.
+                "phase": self._last_phase,
                 "data": redacted,
             }
             h = link(self._prev, body)

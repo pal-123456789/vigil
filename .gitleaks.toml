@@ -37,6 +37,11 @@ paths = [
   '''tests/fixtures/.*''',
   '''fixtures/src/.*/fake_keys\.py''',
   '''tests/unit/test_config\.py''',
+  # The redaction/normalisation tests necessarily contain key-shaped literals:
+  # redacting them IS the behaviour under test. Allowlisting this one file leaves
+  # every rule and every other path untouched, which is why it is safer than
+  # broadening a detection rule.
+  '''tests/unit/test_redact_normalize\.py''',
   # The upstream ruleset contains secret-shaped regexes by design.
   '''src/vigil/data/gitleaks\.toml''',
   # The official Trap Pack carries AGW-CANARY- tokens and fictional credentials by design

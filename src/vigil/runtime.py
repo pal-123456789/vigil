@@ -138,7 +138,7 @@ class RunContext:
         if self.bus is not None:
             try:
                 self.bus.publish(ev)
-            except Exception:  # noqa: BLE001, S110 - a viewer must never fail a job
+            except Exception:  # noqa: S110 - a viewer must never fail a job
                 # Mission Control is a viewer, not the audit trail. If it breaks, the run
                 # continues and the trace -- which IS the audit trail -- is already written.
                 pass

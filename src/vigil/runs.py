@@ -23,6 +23,7 @@ from vigil.policy.engine import PolicyEngine
 from vigil.runtime import ToolDeps
 from vigil.tools.registry import ToolRegistry
 from vigil.trace.writer import TraceWriter
+from vigil.util.canon import canon, sha256_hex
 from vigil.util.ids import new_run_id
 
 if TYPE_CHECKING:
@@ -87,11 +88,21 @@ def build_run(
     if mode not in MODES:
         raise ConfigError("VIGIL_MODE", f"unknown mode {mode!r}")
 
-    rid = run_id or new_run_id(0)
     # `offline` and `replay` use the fixed clock so two identical runs produce identical traces;
     # that is the property the replay claim rests on.
     fixed = mode in ("offline", "replay") or bool(getattr(settings, "fixed_clock", False))
     clock: Any = FixedClock() if fixed else SystemClock()
+
+    # A deterministic mode must ALSO have a deterministic RUN ID, or two identical runs differ in
+    # their very first byte and the replay claim is false. In a fixed mode the id is derived from
+    # the trigger, which is the only input that defines the run. A live run keeps a time-based id,
+    # because two live runs really are different runs.
+    if run_id:
+        rid = run_id
+    elif fixed:
+        rid = "r_" + sha256_hex(canon(trigger.model_dump(mode="json")))[:16]
+    else:
+        rid = new_run_id(0)
 
     cancels = registry_of_cancels or CancelRegistry()
     cancel = cancels.new_run(rid)

@@ -1,0 +1,266 @@
+"""The run context and its seams (MOD-01 §4.1, §4.2, §4.2.R).
+
+``RunContext`` is the *only* way a phase acts. It deliberately exposes no write API for the
+budget, the store, the trace or the clock's side effects: a phase asks, it does not reach in.
+That is what keeps the audit trail trustworthy -- every mutation goes through here, and every one
+of them is recorded.
+
+Ownership rules this module enforces (all tested):
+
+* ``next_call_id`` is the single ``c_NNNN`` sequence shared by tool *and* LLM calls (MOD-00 §12 C02).
+* ``llm`` is a passthrough; the gateway reserves and settles budget (C01), so a phase cannot
+  double-charge or overspend by calling the provider directly.
+* ``mark_green`` is the only writer of ``RunState.green_patch_digest`` (C21 / MOD-01 §4.2.R rule 3).
+* ``record`` stamps the current phase, so no event can lie about where it came from.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+
+from vigil.budget import Budget
+from vigil.errors import InvariantViolation
+from vigil.models import (
+    ORCHESTRATOR_ONLY,
+    WRITABLE,
+    Phase,
+    PolicyContext,
+    ProposedCall,
+    RunState,
+    ToolResult,
+    Trigger,
+)
+from vigil.util.ids import call_id
+
+if TYPE_CHECKING:  # structural only, so this module imports in any order
+    from vigil.cancel import CancelToken
+    from vigil.clock import Clock
+
+
+# --------------------------------------------------------------------------- #
+# outcomes and deps                                                            #
+# --------------------------------------------------------------------------- #
+class PhaseOutcome(Protocol):
+    """What a phase returns. Declared as a Protocol so the concrete model can move."""
+
+
+@dataclass
+class ToolDeps:
+    """The collaborators a tool handler may use.
+
+    A handler receives this through :class:`ToolCtx`; it never sees the Budget, the Store's write
+    API or the trace writer.
+    """
+
+    forge: Any = None
+    sandbox: Any = None
+    llm: Any = None
+    fetch: Any = None
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    def get(self, name: str) -> Any:
+        return getattr(self, name, None) or self.extras.get(name)
+
+
+@dataclass(frozen=True)
+class ToolCtx:
+    """A narrow view handed to a tool handler (MOD-01 §4.2)."""
+
+    run_id: str
+    call_id: str
+    phase: Phase
+    repo: str
+    pr: int
+    cancel: Any  # CancelToken
+    deps: ToolDeps
+    idem_key: str | None = None
+    marker: str | None = None
+
+
+# --------------------------------------------------------------------------- #
+# the context                                                                  #
+# --------------------------------------------------------------------------- #
+class RunContext:
+    """Everything a phase may do, and nothing more."""
+
+    def __init__(
+        self,
+        *,
+        run_id: str,
+        state: RunState,
+        settings: Any,
+        clock: Any,
+        cancel: Any,
+        budget: Budget,
+        trace: Any,
+        store: Any,
+        deps: ToolDeps,
+        dispatcher: Any = None,
+        repo_cfg: Any = None,
+        bus: Any = None,
+        observers: list[Any] | None = None,
+        attempt: int = 1,
+        seq_start: int = 0,
+    ) -> None:
+        self.run_id = run_id
+        self.state = state
+        self.settings = settings
+        self.repo_cfg = repo_cfg
+        self.clock = clock
+        self.cancel = cancel
+        self.budget = budget
+        self.trace = trace
+        self.store = store
+        self.deps = deps
+        self.bus = bus
+        self.observers: list[Any] = list(observers or [])
+        self.attempt = attempt
+        self.trigger: Trigger | None = getattr(state, "trigger", None)
+        self._dispatcher = dispatcher
+        self._call_seq = seq_start
+        self._events: list[Any] = []
+
+    # -- ids -------------------------------------------------------------------
+    def next_call_id(self) -> str:
+        """The shared ``c_NNNN`` sequence for tool *and* LLM calls (MOD-00 §12 C02)."""
+        self._call_seq += 1
+        return call_id(self._call_seq)
+
+    @property
+    def calls_issued(self) -> int:
+        return self._call_seq
+
+    # -- recording -------------------------------------------------------------
+    def record(self, kind: str, data: dict[str, Any]) -> Any:
+        """Record a trace event stamped with the current phase."""
+        ev = self.trace.record(kind, self.state.phase, data)
+        self._events.append(ev)
+        if self.bus is not None:
+            try:
+                self.bus.publish(ev)
+            except Exception:  # noqa: BLE001 - a live-monitor subscriber must never fail a run
+                # Mission Control is a viewer. If it breaks, the run continues and the trace --
+                # which is the actual audit trail -- is already written.
+                pass
+        return ev
+
+    # -- acting ----------------------------------------------------------------
+    def new_call(
+        self,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        rationale: str,
+        plan_step: str | None = None,
+        origin: str = "code",
+    ) -> ProposedCall:
+        """Build a :class:`ProposedCall` and assign it a ``c_NNNN`` id."""
+        return ProposedCall(
+            call_id=self.next_call_id(),
+            tool=tool,
+            args=args,
+            phase=self.state.phase,
+            origin=origin,  # type: ignore[arg-type]
+            rationale=rationale,
+            plan_step=plan_step,
+        )
+
+    async def dispatch(self, call: ProposedCall) -> ToolResult:
+        if self._dispatcher is None:
+            raise InvariantViolation("dispatch", "no dispatcher bound to this RunContext")
+        return await self._dispatcher.dispatch(call)
+
+    async def dispatch_many(
+        self, calls: list[ProposedCall], *, max_parallel: int | None = None
+    ) -> list[ToolResult]:
+        if self._dispatcher is None:
+            raise InvariantViolation("dispatch", "no dispatcher bound to this RunContext")
+        return await self._dispatcher.dispatch_many(calls, max_parallel=max_parallel)
+
+    async def llm(self, req: Any) -> Any:
+        """Passthrough to the gateway, which reserves and settles the budget (C01)."""
+        gateway = self.deps.llm
+        if gateway is None:
+            raise InvariantViolation("llm", "no LLM gateway bound")
+        return await gateway.complete(req, cancel=self.cancel)
+
+    # -- budget / progress -----------------------------------------------------
+    def step(self, label: str = "") -> None:
+        """Count a step and check the kill switch. Called at every phase boundary."""
+        self.cancel.check()
+        self.budget.charge_step()
+
+    def mark_green(self, digest: str) -> RunState:
+        """The ONLY writer of ``green_patch_digest`` (MOD-01 §4.2.R rule 3 / AUDIT C21)."""
+        if not digest:
+            raise InvariantViolation("mark_green", "empty digest")
+        new = self.state.model_copy(update={"green_patch_digest": digest})
+        self.state = new
+        return new
+
+    # -- state -----------------------------------------------------------------
+    def policy_context(self) -> PolicyContext:
+        """Built ONLY from typed state (I9): policy never reads prose."""
+        trig = self.trigger
+        return PolicyContext(
+            run_id=self.run_id,
+            phase=self.state.phase,
+            repo=getattr(trig, "repo", "") or "",
+            pr=getattr(trig, "pr", 0) or 0,
+            base_config=self.state.base_config or {},
+            counters=dict(self.state.counters),
+            tests_green_after_patch=bool(self.state.green_patch_digest),
+            trusted_plan=[str(s.get("id", "")) for s in self.state.plan],
+            approvals=None,
+            now_ms=0,
+        )
+
+    def apply_patch(self, phase: Phase, patch: dict[str, Any]) -> RunState:
+        """Apply a phase's ``PhaseOutcome.patch`` after checking the WRITABLE map.
+
+        Reads every ``model_copy`` through one place so that no phase can write an
+        orchestrator-only field by accident.
+        """
+        if not patch:
+            return self.state
+        allowed = WRITABLE.get(phase, frozenset())
+        for key in patch:
+            if key in ORCHESTRATOR_ONLY:
+                raise InvariantViolation("WRITABLE", f"{key} is orchestrator-only")
+            if key not in allowed:
+                raise InvariantViolation("WRITABLE", f"{key} not writable in {phase}")
+        unknown = set(patch) - set(RunState.model_fields)
+        if unknown:
+            raise InvariantViolation("WRITABLE", f"unknown RunState field(s): {sorted(unknown)}")
+        self.state = self.state.model_copy(update=patch)
+        return self.state
+
+    def reasons(self, *items: str) -> RunState:
+        """Append reasons and ASSIGN them; reasons are never removed (they justify the status)."""
+        keep = [r for r in self.state.reasons if r]
+        for item in items:
+            if item and item not in keep:
+                keep.append(item)
+        self.state = self.state.model_copy(update={"reasons": keep})
+        return self.state
+
+    def degraded(self, capability: str) -> RunState:
+        """Record a lost capability, once. Assigned, so the flag actually sticks."""
+        caps = list(self.state.degraded_caps)
+        if capability not in caps:
+            caps.append(capability)
+        self.state = self.state.model_copy(update={"degraded_caps": caps})
+        return self.state
+
+
+@runtime_checkable
+class PhaseHandler(Protocol):
+    """A phase: pure-ish, and it returns an event rather than naming a target phase."""
+
+    phase: Phase
+
+    async def run(self, ctx: RunContext) -> Any: ...
+
+
+__all__ = ["PhaseHandler", "PhaseOutcome", "RunContext", "ToolCtx", "ToolDeps"]

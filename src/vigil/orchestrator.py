@@ -225,6 +225,15 @@ class Orchestrator:
                 break
             digest = self._checkpoint(phase, nxt, outcome)
             self._exit(phase, outcome, digest)
+            # Entering ESCALATE is itself the record that a human is needed. `escalation` is
+            # writable only from GATHER/ANALYZE/ACT, so a run that escalates from PLAN (which may
+            # not write it) would otherwise reach a human with no reason and report `done`. The
+            # orchestrator owns the transition, so it owns this consequence.
+            if nxt == "ESCALATE" and not self.state.escalation:
+                self.ctx.state = self.state.model_copy(
+                    update={"escalation": outcome.reason or outcome.event}
+                )
+
             # A terminal phase is never "entered", so the loop would exit before _enter appended
             # it. Recording it here keeps state.phase and state.visited[-1] consistent for the
             # summary, for resume and for the tests that read the phase history.

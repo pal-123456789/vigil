@@ -1,0 +1,94 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vigil"
+version = "0.1.0"
+description = "Autonomous GitHub pull-request reviewer with policy-as-code, a kill switch and a sealed, replayable trace"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "Apache-2.0" }
+authors = [{ name = "pal-123456789" }]
+keywords = ["agent", "code-review", "github", "autonomy", "audit", "safety"]
+
+# Exactly 12 runtime dependencies. `anthropic` was dropped on 2026-11-27 (D5b): the live
+# provider is OpenAI-compatible over httpx. PyJWT is used only for the optional GitHub App.
+dependencies = [
+  "pydantic==2.14.3",
+  "httpx==0.28.1",
+  "fastapi",
+  "uvicorn",
+  "sse-starlette",
+  "rich",
+  "typer",
+  "cryptography",
+  "PyJWT",
+  "pathspec",
+  "pypdf",
+  "defusedxml",
+]
+
+[project.optional-dependencies]
+# GitHub App (installation tokens) — P1-next. Not installed by default.
+app = ["PyJWT"]
+
+[project.scripts]
+vigil = "vigil.cli:main"
+
+[dependency-groups]
+dev = [
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "pytest-timeout==2.4.0",
+  "hypothesis==6.170.15",
+  "ruff==0.17.5",
+  "mypy==2.4.1",
+  "respx==0.23.1",
+  "unidiff==1.0.1",
+]
+
+[tool.uv]
+# Reproducible resolution: nothing uploaded on/after 13 Nov 2026.
+exclude-newer = "2026-11-13T00:00:00Z"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vigil"]
+
+# ---------------- lint / type / test ----------------
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "B", "UP", "ASYNC", "PLE", "RUF", "S"]
+ignore = ["E501", "S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLR2004"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/vigil/cancel.py", "src/vigil/budget.py", "src/vigil/dispatch.py", "src/vigil/statemachine.py"]
+mypy_path = "src"
+warn_unused_ignores = true
+disallow_any_generics = true
+no_implicit_reexport = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers --timeout=60"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "docker: needs the sandbox container",
+  "live: needs real credentials and network",
+  "slow: long-running",
+  "stranger: clone-and-run smoke test",
+]
+filterwarnings = ["error::DeprecationWarning"]
+
+[tool.coverage.run]
+source = ["src/vigil"]

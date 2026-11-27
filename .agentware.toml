@@ -1,0 +1,4 @@
+# Agentware 2026 submission metadata
+track = "Developer Workflow"
+pitch = "Vigil reviews pull requests unattended: grounded findings, sandbox-proven fixes, one atomic review, never merges, and a sealed trace you can replay."
+licence = "Apache-2.0"

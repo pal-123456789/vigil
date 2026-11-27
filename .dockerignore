@@ -1,0 +1,14 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+traces/kill
+bench
+*.pem
+*.key
+blueprint
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.hypothesis

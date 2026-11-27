@@ -1,0 +1,30 @@
+# secrets and operator state — never tracked
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+operator.key
+monitor.token
+.vigil/
+$VIGIL_HOME/
+
+# venv / build
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+
+# the read-only design blueprint is symlinked, never committed
+blueprint
+
+# scratch
+/tmp/
+*.orig
+*.rej

@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.jsonl -text
+*.jsonl.explain.md text eol=lf
+*.intoto.json -text
+tests/golden/** -text
+traces/** -text
+fixtures/** -text
+*.png binary
+*.mp4 binary
+*.zip binary

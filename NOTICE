@@ -1,0 +1,13 @@
+Vigil
+Copyright 2026 pal-123456789
+
+This product includes software developed during the Agentware 2026 hackathon
+(27–30 November 2026), Developer Workflow track.
+
+Bundled third-party data:
+  - Unicode confusables table (Unicode License v3) — src/vigil/security/data/confusables.txt
+  - gitleaks detection rules (MIT) — src/vigil/data/gitleaks.toml
+  - Top PyPI package list (public data) — src/vigil/data/top-pypi-packages.min.json
+
+The Agentware 2026 Trap Pack is used under CC BY 4.0:
+  "Agentware 2026 Trap Pack, Hackathon Raptors" — tests/trap_pack/

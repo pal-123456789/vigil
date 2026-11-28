@@ -267,6 +267,29 @@ Stated so that nothing on this page is mistaken for a result it is not:
 | Clean clone to a verified run | **12 s warm, 35 s cold** | `git clone` + `uv sync --frozen` + `vigil run` |
 | A run in another process, live in the dashboard | 49 events, **0 duplicates** | `vigil monitor` + `vigil run` |
 | A tampered trace | **BROKEN**, `line 0: hash mismatch`, exit 1 | `scripts/demo_shots.py` |
+| Labelled corpus, offline | **recall 100% (2/2), precision 100% (2/2)**, clean control exact | `vigil score --mode offline` |
+| Labelled corpus, replay | **recall 100% (2/2), precision 75% (3/4)** — the model adds one finding outside the labels | `vigil score --mode replay` |
+| A model finding at a real defect | **kept**, and a *duplicate* sighting by another tool is counted as correct, not as noise | `tests/eval/test_score.py` |
+| The idempotency key | derived from `(repo, pr, tool, args)`, **stable across a resume**, distinct per effect | `vigil.tools.ids.idem_key` |
+| A kill between stage and submit | **nothing is published**: staging creates a PENDING review, which is invisible until submitted | `src/vigil/phases/act.py` |
+
+### Why the two numbers matter together
+
+| | offline | replay |
+|---|---|---|
+| findings published | 2 | 4 |
+| expected defects | 2 | 2 |
+| **recall** | 100% | 100% |
+| **precision** | 100% | 75% |
+
+The offline path is the deterministic analyzers alone: it finds both labelled defects and publishes
+nothing else. The replay path adds the live model's recorded answer, which finds the same two defects
+**and** one thing the labels do not name (`is_admin` raising on a non-dict user — a real observation,
+not a hallucination). It is counted spurious because the corpus does not label it, and a corpus that
+scored it as correct would be marking its own homework.
+
+A reviewer that finds nothing and a reviewer that reports everything are both failures, which is why
+both numbers are printed rather than one "accuracy" figure.
 
 The number that matters most for the Reliability criterion is that **the agent knows what it did not
 do** — and says so, in the trace and in the review, every time.

@@ -111,7 +111,7 @@ jobs:
           test "$A" = "$B"
 
   site:
-    name: site (the browser verifier must reproduce the chain)
+    name: site (the browser checks: rule port, parser, chain, svg)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -122,6 +122,18 @@ jobs:
         # showing a screenshot. A port is only worth having if it agrees with the original, so a divergence
         # fails the build rather than the page quietly lying.
         run: node site/check_analyzers.mjs
+
+      - name: The playground's whole path must match Python
+        # A different claim from the step above: the rule engine is checked on PARSED LINES there, and
+        # here the DIFF PARSER is included, because that is what a visitor actually feeds it. A parser
+        # bug would pass the first check and fail this one.
+        run: node site/check_playground.mjs
+
+      - name: No inline SVG may clip its own labels
+        # An SVG clips anything outside its viewBox with no error anywhere. The chain diagram shipped
+        # with "head + count" starting at x=246 in a 300-wide box, so readers saw "head + cour" and
+        # the browser console said nothing at all.
+        run: node site/check_svg.mjs
 
       - name: The JavaScript must reproduce every hash in the real trace
         # The page tells a visitor that their browser recomputes a 57-event hash chain. If that ever stops

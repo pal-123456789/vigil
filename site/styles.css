@@ -1789,3 +1789,10 @@ table.data tr.is-bad-arm td { background: rgba(224, 112, 95, 0.055); }
 @media (min-width: 68rem) {
   .footer-note { max-width: 62ch; }
 }
+
+/* The seal box must not clip its own contents. `overflow: hidden` was added here while chasing the hash
+   wrapping and it was the wrong instrument: the clipping that mattered was the SVG's own viewBox, and this
+   rule only hid the symptom on one element while risking new cuts elsewhere. The wrap rules below do the
+   job without hiding anything. */
+.seal-box { overflow: visible; }
+.diagram { overflow: visible; }

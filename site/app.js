@@ -719,7 +719,7 @@
     var factRows = [
       ['events', String(verdict.ok ? verdict.n : demo.lines.length)],
       ['hashes', (verdict.lines.length - (broken ? 1 : 0)) + '/' + demo.lines.length + ' recomputed'],
-      ['head', verdict.ok ? verdict.head_hash.slice(0, 24) + '…' : 'not reached'],
+      ['head', verdict.ok ? verdict.head_hash.slice(0, 16) + '…' : 'not reached'],
       ['chain', broken ? 'broken at seq ' + verdict.first_bad_seq : 'links intact'],
       ['seal', seal.present ? (seal.ok ? 'agrees' : 'stale') : 'absent'],
       ['signature', demo.meta.keyKind === 'none' ? 'unsigned' : demo.meta.keyKind],

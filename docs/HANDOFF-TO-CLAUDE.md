@@ -1,3 +1,5 @@
+> **Snapshot.** This is the handoff as it stood at commit `8f5e8c0` (28 Nov, 861 tests). It is kept unchanged as a record. For the current state read `README.md`; for what changed afterwards read `NEARMISS.md` #15-#18 and `SAFETY.md` §1.5, §2.1b and §5.1.
+
 # Handoff to Claude — take Vigil to Supreme
 
 **Read this first, then `README.md`, then `AGENT.md`.** You are picking up a finished, judged, green build

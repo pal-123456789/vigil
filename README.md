@@ -409,7 +409,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 2,857 |
 | L5 | `cli`, `trigger`, `monitor`, `eval`, `shadow`, `demo` | 6,005 |
 
-**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,707<!--/V:src_lines--> lines · <!--V:tests-->922<!--/V:tests--> tests · <!--V:test_lines-->12,951<!--/V:test_lines--> test lines**
+**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,867<!--/V:src_lines--> lines · <!--V:tests-->1149<!--/V:tests--> tests · <!--V:test_lines-->14,957<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -459,6 +459,11 @@ are the limits as they stand today, and each is marked in the trace at run time:
 | **The scored corpus is fourteen fixtures** | Ten labelled defects and **four clean controls**. That is a demonstration, not a benchmark: every rate is printed with a Wilson interval, so a perfect `10/10` reads as `100% (10/10, 95% CI 72%-100%)` rather than as certainty | `EVAL-results.md` |
 | **The watcher's dedupe is in-process** | A restart re-reviews a head the forge still lists, because the seen-set is not persisted. A ledger-backed version would fix it; it is not built | `trigger/watch.py` |
 | **No live GitHub forge** | The forge is a fixture. The *model* path is live; the forge protocol is real but no request leaves the machine | `forge/fake.py` |
+| **`.vigil.toml` is not loaded from the base branch yet** | `InitPhase` only reads it when the trigger already carries a base sha, and calls the loader without its required `base_sha` argument, so `base_config` is empty in practice and the built-in defaults and ceilings apply. The *loader* is implemented and tested; the *wiring* is the gap. Found 29 Nov | `config_loaded` records `source` only |
+| **A kill leaves the staged review PENDING** | Not published (a pending review is invisible to everyone but its author) and never submitted, but also **not deleted**: `Orchestrator._compensate` records `cancelled` and deletes nothing, and the real discard exists only on the SUMMARIZE path. Found 29 Nov | `cancelled`; no `review_discarded` after a kill |
+| **Three policy rules are latent** | `R-REPEAT` (never given its denied-call list, and its digest ignores argument values), `R-EXEC-NOSANDBOX` (an unknown sandbox is *allowed*, but no tool with the `EXEC` capability is registered) and `R-DISCARD` (no `discard_review` tool exists) cannot fire today. They can only matter if such a tool is added, and the fall-through is still DENY. `R-REVIEW-EVENT` is a tripwire, tested | `tests/policy/test_dead_rules.py` |
+| **The shipped trace is unsigned** | `key_kind: "none"`. Its seal proves integrity since sealing and never who sealed it. A signed trace can be checked with `vigil audit verify TRACE --pubkey KEY --require-signature`; none is shipped | `vigil audit verify` |
+| **A dashboard kill of another process is a request** | It writes a kill file the run polls every 200 ms and answers `202 requested`, not `fired`. It only reaches runs with an unsealed trace on this host | `kill_requested` in that run's trace |
 
 **The important part:** missing rules can only *deny*, never allow. A partial policy table is safe
 because the fall-through is `R-DENY`. When the sandbox is absent, the review says the tests were
@@ -498,7 +503,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->103<!--/V:modules--> modules, <!--V:src_lines-->22,707<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->103<!--/V:modules--> modules, <!--V:src_lines-->22,867<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -510,7 +515,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->922<!--/V:tests--> tests, <!--V:test_lines-->12,951<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->1149<!--/V:tests--> tests, <!--V:test_lines-->14,957<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

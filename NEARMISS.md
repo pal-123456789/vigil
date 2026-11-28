@@ -464,3 +464,77 @@ a kill file for a finished run would sit on disk and kill the next run that reus
 the things a run waits on (a subprocess, a network response, a lock, a sleep) and ask of each one:
 what does a kill do while the run is *inside* it? The answer for tools was a design; the answer for
 the model call was an accident.
+
+---
+
+## 17. Three correct checks, and a quote that did not have to be where the finding was
+
+**What happened.** An adversarial pass on the grounding gate, the component everything else leans on,
+started from one question: *what is each check actually a check of?* The three checks were all
+correct. The file is in the diff. The cited line exists on the claimed side. The quote is real, meaning
+it appears in text this change added. They were also **independent**, and nothing tied the quote to the
+line:
+
+```text
+finding: line 3, quote = 'TOKEN_B = "bravo-secret-value-bbbb"'     (that text is on line 43)
+  file in the diff?        yes
+  line 3 exists, RIGHT?    yes
+  quote in the added text? yes   (the whole file's added lines were searched)
+→ grounded. A comment posted on line 3, evidence on line 43.
+```
+
+Three more ways in, found the same way by asking what each step *joins* and *truncates*: added lines
+from different hunks were joined with a bare newline, so a quote could glue the last line of one hunk to the
+first of the next; added lines either side of an unchanged line were joined too; a finding on the
+**deleted** side was "proved" with *added* text; and a quote over 2,000 characters was cut to its first
+2,000 and only that prefix checked, so any amount of invention could follow it.
+
+**The part worth recording.** The gate had been fixed twice before for adjacent problems (a context line
+vouching for a quote; an impossible line number passing when a side had no lines). Both fixes were
+correct, and neither asked the question that this one did, so the structural gap survived two reviews:
+each check was verified in isolation, and no test said *the quote must be near the line*.
+
+**The fix was measured before it was trusted.** Tightening a gate can quietly cost recall, and recall
+is a headline number. Before the change, the three scoreboards were captured; after it, they were
+diffed. `vigil score --mode offline`, `vigil score --mode replay` and `vigil eval --no-ablations` came back
+**identical apart from timings** (the replay run is the one that pushes live-model findings through this gate). On
+this corpus the stricter gate costs nothing; on a larger one it may, and `SAFETY.md` §1.5 lists what it
+still tolerates on purpose.
+
+**The lesson.** A conjunction of checks is only as strong as the *relations* between them. When
+three facts are each verified, ask which of them could be true of *different things*. Here the quote
+and the line could each be true of a different place in the file, and the check that joined them was
+missing. Also: write down the tolerances you keep (case, whitespace, the 20% tail) as tests marked
+KNOWN TOLERANCE. A tolerance nobody pinned is indistinguishable from a bug the next time someone reads it.
+
+---
+
+## 18. The files with no tests were the ones with the bugs, and the bugs were ordinary
+
+**What happened.** The handoff said: "every high-severity defect found this session lived in a file with
+no tests." This pass took that literally and wrote the first tests for the remaining untested modules.
+Each test was run against the *previous* source first. Eleven failed on `llm/cassettes.py` and five on
+`monitor/active.py`, and none of the bugs were exotic:
+
+- `RunManager.update()` decided what to patch with `hasattr(run, key)`, which is also true for `view`,
+  `extra` and dunders. `update(run_id, view=...)` *replaced the method*, so every later `view()` raised
+  and the `/runs` listing broke for every viewer. A status update with the wrong key name was enough.
+- `view()` iterated the live `extra` dict while the run's own thread added keys. The server calls it from
+  a request thread, so this was `RuntimeError: dictionary changed size during iteration`, reproducible by
+  shrinking the interpreter's switch interval.
+- a cassette line cut in the middle of a multi-byte character raised `UnicodeDecodeError`, not the
+  project's `CassetteCorrupt`. Responses are written with `ensure_ascii=False`, so a truncated write is
+  exactly how that happens. Valid JSON that is not an object (`null`, `[]`, `42`) escaped as
+  `AttributeError`, and the corruption message said only `<line>`, never which file.
+
+**What the same pass found and did *not* fix**, and wrote down instead (README "Honest limits", SAFETY.md §5.1):
+`.vigil.toml` is not actually loaded from the base branch (INIT calls the loader without its required
+argument, and only when a base sha is already known); a kill leaves the staged review pending rather than
+deleting it; and three policy rules cannot fire. None can allow an action. All were found by reading what
+a rule *reads* and asking whether anything ever *writes* it.
+
+**The lesson.** Two different things go wrong in a file nobody tested. A function written for a
+particular caller gets a different caller (here, `update()` with a key the author never imagined). And a
+check is wired to a fact that is never supplied, so the check exists, passes its own tests with a
+hand-built context, and protects nothing. The second one is the harder to see: a rule table with sixteen
+rows *looks* complete. The only way to find it is to run the real wiring and ask which rows ever fire.

@@ -129,6 +129,41 @@ convention.
 
 ---
 
+### 1.5 The grounding gate: nothing the model says reaches a PR unless the diff proves it
+
+Deterministic analyzers are grounded by construction. A **model** finding is kept only if all three
+hold (`src/vigil/verify/grounding.py`; applied in ANALYZE and again in ACT, the last gate before posting):
+
+| # | Check | Rejected as |
+|---|---|---|
+| 1 | the file is in the diff | `outside_diff` |
+| 2 | the cited line exists in the diff **on the side it claims** | `line_not_in_diff` |
+| 3 | the quoted evidence is found **within 3 lines of the cited line(s)**, on the same side, in text this change *added* (RIGHT) or *removed* (LEFT) | `quote_not_found` |
+
+Check 3 was weaker until 29 Nov (NEARMISS #17): the quote was searched across *every added line of the
+file*, so a finding could cite line 3 and quote text from line 43. The fixes, each pinned by a test in
+`tests/verify/test_grounding_adversarial.py`:
+
+- the quote must be near the cited line (an `end_line` widens the window, capped so a claimed 500-line
+  span cannot swallow the file);
+- added lines that are not neighbours in the file, whether across a hunk boundary or on either side of an
+  unchanged line, are separated by a marker no quote can contain, so a quote cannot be glued together out
+  of lines that were never adjacent;
+- a LEFT-side finding is proved from *removed* text, never from added text;
+- a quote longer than 2,000 characters is refused. It used to be truncated and only its prefix checked.
+
+**What it deliberately tolerates, and says so** (pinned in the same file, marked KNOWN TOLERANCE, so
+changing them is a decision and not an accident):
+
+- matching ignores letter case and whitespace layout. A model reflows and recases what it quotes, and
+  rejecting that would reject honest findings. The cost: `Token` and `token` are one string to this gate;
+- a quote only has to be **80% real** (its longest genuine contiguous run). A short invented tail inside
+  that 20% is *not* detected. That is the price of tolerating a quote with an elided middle.
+
+The gate checks that the evidence **exists where it is cited**. It does not check that the model's
+*reasoning* about that evidence is right. A grounded finding can still be wrong; that is what the
+precision figure in `EVAL.md` measures and why it is reported with its own interval.
+
 ## 2. The kill switch
 
 ### 2.1 Three properties that make it real
@@ -178,6 +213,25 @@ and answers **202 `requested`**, not `fired`: it is a request that takes effect 
 interval, and the response says so. The route only does this for a run that has an unsealed trace on
 this host; an unknown run is a 404 and a finished one a 409, because a stale kill file would kill the
 *next* run that reuses an id.
+
+### 2.1b Who may press it (dashboard routes)
+
+A mutating route (`/runs/{id}/kill`, `/kill-all`) needs **all four** of these, tested in
+`tests/monitor/test_auth_hardening.py`:
+
+| Check | What it stops |
+|---|---|
+| The **peer address** is loopback (the socket's, not a header; an unknown peer is refused) | a LAN host, or a proxy that hides where a request came from |
+| The `Host` header is loopback | DNS rebinding: a page on `evil.example` that resolves to 127.0.0.1 |
+| `Origin`, if present, is **exactly** the dashboard's own scheme + host + **port** | a page the user is merely visiting, *or another web app on another local port* (the port was not compared until 29 Nov) |
+| Proof of intent: the `X-Vigil-Kill` header, or the bearer token | a cross-site form POST, which cannot set a custom header |
+
+The token is created at mode 0600 from the first byte (`O_EXCL`, not write-then-chmod), is never read
+from the environment, and a token file that anyone else can read is ignored rather than trusted.
+
+**The limit, stated plainly:** any process running as *your* user can send the intent header, so the
+boundary is the machine user, not the individual program. That is the right trade for a local operator
+console, and the wrong one for a shared host: do not expose the monitor beyond loopback.
 
 ### 2.2 Children, and why it matters
 
@@ -322,6 +376,23 @@ Reliability is scored on what happens when things go wrong. Each row is a path i
 The last one matters: **a failed run still explains itself.**
 
 ---
+
+### 5.1 Limits found on 29 Nov and **not** fixed
+
+Each is reproduced and located. They are listed here, in the README table and in `NEARMISS.md`, because a
+safety document that leaves out what it knows is not one.
+
+| Limit | Why it is a limit, not a bug in a claim | Where |
+|---|---|---|
+| A kill leaves the staged review PENDING | Never submitted and invisible to anyone but the bot, but not deleted. `Orchestrator._compensate` records `cancelled` only; the real `delete_pending_review` runs only on the SUMMARIZE path. The README's "nothing is published" is true; "nothing is left behind" would not be | `orchestrator.py`, `phases/summarize.py` |
+| `.vigil.toml` is not loaded from the base branch in practice | The loader is implemented and tested (it fails closed, and a PR cannot widen a limit), but INIT calls it without `base_sha` and only when the trigger carries one, so `base_config` stays empty and defaults apply | `phases/init.py` |
+| `R-EXEC-NOSANDBOX` allows an *unknown* sandbox | Its comment says it fails closed; the code does not (`str(None) != "none"`), and the context defaults `sandbox_kind` to `"docker"`. No `EXEC` tool is registered, so it cannot fire today | `policy/engine.py`, `models.py` |
+| `R-REPEAT` never fires | The denied-call list is never supplied, and the digest hashes argument *names*, not values | `policy/engine.py`, `runtime.py` |
+| `R-DISCARD` never fires | There is no `discard_review` tool, and `PolicyFacts` has no review handle | `policy/engine.py` |
+| `tools/review_tools.py` does not itself enforce the disclosure footer | It forwards what composition gives it; the footer lives in review composition | `review/` |
+
+None of these can *allow* an action: the table's fall-through is DENY, and every one is covered by a test
+that states the current behaviour, so a fix will show up as a deliberate change.
 
 ## 6. Invariants
 

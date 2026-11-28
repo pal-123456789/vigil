@@ -39,6 +39,16 @@ class TailedFile:
     offset: int = 0
     #: The bytes after the last newline, waiting for the rest of the line.
     remainder: bytes = b""
+    #: (st_mtime_ns, st_size) when we last looked. A replacement file of exactly the same size leaves
+    #: the offset on a line boundary, so it is indistinguishable from "no new bytes" by size alone and
+    #: the new run was never shown. The modification time sees it.
+    stamp: tuple[int, int] = (0, 0)
+    #: The run this file last carried. Remembered because `_forget_for` re-read the file to learn it,
+    #: and the trigger is a TRUNCATION -- so when the tailer polls while the file is empty (a plain
+    #: open("w") window, or a writer truncating a file whose every line was torn) there was nothing to
+    #: parse, the run was never forgotten, and the refilled events were then suppressed as duplicates
+    #: and never shown.
+    run_id: str = ""
     events: int = 0
     errors: int = 0
 
@@ -119,11 +129,19 @@ class TraceTailer:
     def _read_new(self, state: TailedFile) -> int:
         """Read from the remembered offset to the end of the file."""
         try:
-            size = state.path.stat().st_size
+            st = state.path.stat()
+            size = st.st_size
+            stamp = (st.st_mtime_ns, st.st_size)
         except OSError:
             return 0
+        # Same size, no new bytes by the offset, but the file CHANGED: a replacement of identical
+        # length. Size alone cannot see that -- the offset lands on a line boundary -- so a new
+        # run whose file happens to be byte-for-byte the same length was never shown. The
+        # modification time sees it.
+        same_size_replaced = bool(state.stamp and stamp != state.stamp and size == state.offset)
+        state.stamp = stamp
         shrunk = size < state.offset
-        if shrunk or not self._offset_is_line_start(state.path, state.offset):
+        if shrunk or same_size_replaced or not self._offset_is_line_start(state.path, state.offset):
             # The file was truncated, replaced, or REWRITTEN IN PLACE -- which is what `TraceWriter`
             # does when it repairs a torn tail and appends. `size < offset` alone missed that case,
             # because the repaired file is LARGER: the tailer then read from the middle of an event,
@@ -132,13 +150,19 @@ class TraceTailer:
             # The test is whether our offset still sits at a LINE BOUNDARY. An ordinary append keeps
             # it; a rewrite does not. That is precise, unlike comparing the first bytes, which change
             # whenever an incomplete first line is finally completed.
-            # A SHRUNK file is a new run reusing the path: forget that run's sequences, or its
-            # early events -- which reuse low sequence numbers -- would be suppressed as
-            # duplicates of the previous run's. A file rewritten at the same or greater size is a
-            # torn-tail repair, and there the memory is KEPT, because it is keyed on (run_id, seq)
-            # and a re-read must draw nothing twice.
-            if shrunk:
+            # Forget the old run's sequences ONLY when the file now carries a DIFFERENT run. A
+            # shrink normally means "a new run reused the path", and its early events -- which reuse
+            # low sequence numbers -- would otherwise be suppressed as duplicates of the previous
+            # run's. But it can also be the SAME run being rewritten, and then forgetting republishes
+            # events the viewer has already seen: a run of four events appeared on the bus as
+            # [0,1,2,3,0,1]. The remembered run id decides, and it survives an empty file, so the
+            # truncate-to-zero window no longer suppresses the refill either.
+            previous = state.run_id
+            current = self._run_id_of(state.path)
+            if shrunk and previous and current and current != previous:
                 self._forget_for(state.path)
+            if current:
+                state.run_id = current
             state.offset = 0
             state.remainder = b""
         if size == state.offset:
@@ -165,6 +189,19 @@ class TraceTailer:
                 published += 1
         self.stats.published += published
         return published
+
+    @staticmethod
+    def _run_id_of(path: Path) -> str:
+        """The run id in a file's first line, or "" when it cannot be read.
+
+        An empty file during a truncation window returns "" rather than raising, which is why the
+        caller keeps the last known id instead of trusting this one blindly.
+        """
+        try:
+            first = path.read_bytes().split(b"\n", 1)[0]
+            return str(json.loads(first).get("run_id") or "")
+        except Exception:  # noqa: BLE001 - an empty or torn file has nothing to say
+            return ""
 
     def _forget_for(self, path: Path) -> None:
         """Drop dedupe memory for one file's run, read from its first line if it still has one."""

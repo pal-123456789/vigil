@@ -32,6 +32,19 @@ tags = ["redaction"]
 [allowlist]
 description = "Synthetic fixtures and bundled upstream rule data only."
 paths = [
+    # Untracked bytecode caches: `gitleaks dir` scans the working tree, not only tracked files.
+    '''.*__pycache__.*''',
+    # The analyzer tests contain key-shaped literals because detecting them IS the behaviour under
+    # test. Allowlisting this one directory leaves every rule and every other path untouched.
+    '''tests/analyzers/.*''',
+    # The LABELLED FIXTURES carry secret-shaped literals BY DESIGN: fx15 is a GitHub token, fx07
+    # an AWS key, fx04 a generic api_key. Finding them is the analyzer's job -- the fixture exists so
+    # that `make fixtures-check` can prove the rule fires. They are fictional, committed on purpose,
+    # and the whole corpus is in the repository so a reader can re-derive precision. A scanner that
+    # flags them is being right about the wrong thing.
+    '''fixtures/fx[0-9]+/.*''',
+    '''site/data/.*''',
+    '''site/data/analyzers\\.json''',
   # Deliberately fake, 48-char, repetitive keys. Correctly shaped so shape-validation is still
   # exercised, allowlisted so the tree scan stays clean.
   '''tests/fixtures/.*''',

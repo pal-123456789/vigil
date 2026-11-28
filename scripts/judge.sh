@@ -168,57 +168,8 @@ info "$(grep '20 cases' "$EV/traps/run.txt" | head -1 | sed 's/^ *//')"
 say "7. the kill switch, and the routes that must refuse"
 # --------------------------------------------------------------------------- #
 mkdir -p "$EV/kill"
-if uv run --quiet python - > "$EV/kill/latch.txt" 2>&1 <<'PY'
-import os, pathlib, subprocess, sys, tempfile, time
-HOME = pathlib.Path(tempfile.mkdtemp(prefix="vigil-judge-"))
-env = {**os.environ, "VIGIL_HOME": str(HOME)}
-proc = subprocess.Popen(
-    [sys.executable, "-m", "vigil.cli", "run", "--repo", "fake:fx03", "--pr", "3",
-     "--mode", "offline", "--trace-dir", str(HOME / "traces")],
-    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
-)
-# The sandbox phase runs the project's whole suite and takes most of the run, so the latch must be
-# fired INSIDE it. Firing late let the run finish naturally, which is a broken check rather than a
-# broken kill switch -- and the difference matters, because it failed for the wrong reason once.
-# Fire EARLY and retry, rather than assuming the run is slow.
-#
-# This used to sleep 4 s and rely on `--sandbox` keeping the run alive. On a runner without the sandbox
-# image the run finished in about a second and the check reported "the STOP latch did not stop a running
-# review" -- a failure of the machine, not of the kill switch. The claim is "the latch stops a RUNNING run
-# and the trace records it", which needs the latch to arrive while the process is alive, not a long run.
-for attempt in range(3):
-    time.sleep(0.25)
-    if proc.poll() is None:
-        break
-    if attempt == 2:
-        print("the run finished before the latch could be written, three times")
-        raise SystemExit(1)
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "vigil.cli", "run", "--repo", "fake:fx03", "--pr", "3",
-         "--mode", "offline", "--trace-dir", str(HOME / "traces")],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
-    )
-t0 = time.monotonic()
-(HOME / "STOP").write_text("judge: operator stop", encoding="utf-8")
-while time.monotonic() - t0 < 45 and proc.poll() is None:
-    time.sleep(0.02)
-ms = (time.monotonic() - t0) * 1000
-if proc.poll() is None:
-    proc.kill()
-    print(f"STILL RUNNING after {ms:.0f} ms")
-    raise SystemExit(1)
-print(f"stopped in {ms:.0f} ms via the STOP latch")
-# the trace must record the request
-traces = sorted((HOME / "traces").rglob("*.jsonl"))
-killed = False
-if traces:
-    for line in traces[0].read_bytes().split(b"\n"):
-        if b"kill_requested" in line:
-            killed = True
-print("kill_requested recorded:", killed)
-raise SystemExit(0 if killed else 1)
-PY
-then ok "$(tail -2 "$EV/kill/latch.txt" | head -1)"; else bad "the STOP latch did not stop a running review"; fi
+if uv run --quiet python scripts/check_latch.py > "$EV/kill/latch.txt" 2>&1
+  then ok "$(tail -2 "$EV/kill/latch.txt" | head -1)"; else bad "the STOP latch did not stop a running review"; fi
 
 # --------------------------------------------------------------------------- #
 say "8. Mission Control serves, and refuses what it should"

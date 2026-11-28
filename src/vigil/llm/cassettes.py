@@ -79,18 +79,31 @@ class Cassette:
         return canon(body) + b"\n"
 
     @classmethod
-    def parse(cls, raw: bytes) -> "Cassette":
-        """Parse one line. A digest mismatch is corruption, not a miss."""
+    def parse(cls, raw: bytes, where: str | None = None) -> "Cassette":
+        """Parse one line. A digest mismatch is corruption, not a miss.
+
+        ``where`` is ``file:line`` when the caller knows it, so the error says WHICH line to repair.
+        """
+        ident = where or "<line>"
         try:
             obj = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise CassetteCorrupt("<line>", exc.msg) from exc
+        # UnicodeDecodeError: the file is written with ensure_ascii=False, so a truncation can cut a
+        # multi-byte character. It is a ValueError, not a JSONDecodeError, and used to escape as the
+        # wrong type -- callers branch on CassetteCorrupt.
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise CassetteCorrupt(ident, getattr(exc, "msg", None) or str(exc)) from exc
+        # Valid JSON that is not a cassette object (`null`, `[]`, ...) is still damage; without this it
+        # escaped as an AttributeError from `.get`. A non-object "r" would later fail in the gateway.
+        if not isinstance(obj, dict):
+            raise CassetteCorrupt(ident, "line is not a JSON object")
         key = str(obj.get("k", ""))
         response = obj.get("r", {})
+        if not isinstance(response, dict):
+            raise CassetteCorrupt(where or key, "response is not a JSON object")
         expected = str(obj.get("d", ""))
         cassette = cls(key, response)
         if expected and expected != cassette.digest:
-            raise CassetteCorrupt(cassette.key, "footer digest does not match the body")
+            raise CassetteCorrupt(where or cassette.key, "footer digest does not match the body")
         return cassette
 
 
@@ -116,10 +129,12 @@ class CassetteStore:
             return index
         for path in sorted(self.root.glob("*.jsonl")):
             with path.open("rb") as fh:
-                for raw in fh:
+                for lineno, raw in enumerate(fh, 1):
                     if not raw.strip():
                         continue
-                    cassette = Cassette.parse(raw)
+                    # Name the file and line: the error used to say only "<line>", leaving an operator
+                    # with a directory of cassettes and no way to tell which one was damaged.
+                    cassette = Cassette.parse(raw, where=f"{path.name}:{lineno}")
                     index[cassette.key] = cassette.response
         return index
 

@@ -37,8 +37,19 @@ class ActiveRun:
             "repo": self.repo,
             "pr": self.pr,
             "mode": self.mode,
-            **{k: v for k, v in self.extra.items() if k != "token"},
+            # Iterate a snapshot: the server calls view() on a request thread while the run's own
+            # thread adds progress keys through RunManager.update(). Iterating the live dict raised
+            # "dictionary changed size during iteration" and failed the whole /runs listing.
+            # dict(...) copies in one C call, so it cannot interleave with an insert.
+            **{k: v for k, v in dict(self.extra).items() if k != "token"},
         }
+
+
+#: The fields `update()` may patch. An explicit list rather than `hasattr(run, key)`: that is also
+#: true for the `view` method, `extra` and dunders like `__class__`, so a progress key with one of
+#: those names replaced the method (every later view() then raised) or the extra dict. Those keys now
+#: go to `extra`, like any other unknown key.
+_PATCHABLE = frozenset({"phase", "status", "started_ts", "repo", "pr", "mode"})
 
 
 class RunManager:
@@ -82,7 +93,7 @@ class RunManager:
             for key, value in fields.items():
                 if key == "token":
                     run.token = value
-                elif hasattr(run, key):
+                elif key in _PATCHABLE:
                     setattr(run, key, value)
                 else:
                     run.extra[key] = value

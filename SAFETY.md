@@ -26,6 +26,7 @@
 | **A watcher cannot write** | ✅ **by construction** | `trigger/watch.py`: `WatchForge` has one method, and it is a read |
 | **A fault never causes a write** | ✅ **tested** | `tests/reliability/test_chaos.py`: every fault scenario asserts the forge received no push, and the review was still posted |
 | **A kill is never smoothed over by a retry** | ✅ **implemented** | `reliability/retry.py` checks the token before every attempt and before every sleep; `Cancelled` and `PermanentError` are refused structurally even if a caller lists `Exception` |
+| **A failed write cannot lose the review** | ✅ **implemented** | `reliability/outbox.py`: the item is fsynced before the caller is told it was saved, carries the ledger's idempotency key so a retry cannot double-post, and is kept (not deleted) when it exhausts its attempts |
 | **A webhook cannot be forged or replayed** | ✅ **implemented** | `trigger/webhook.py`: HMAC-SHA256 over the raw bytes, `compare_digest`, a bounded delivery log, and a body-size limit; **no secret means nothing is accepted** |
 | **Every advertised analyzer can actually fire** | ✅ **tested** | `tests/analyzers/test_rules_are_live.py`: three rules were dead for the whole build because they used a category that does not exist, and the analyzer swallowed the error |
 | **A commit status is a report, not a gate** | ✅ **implemented** | `forge/checkrun.py`: the conclusion says the AGENT worked, never "code approved"; a forge that refuses a status is recorded as a degradation, so a UI problem cannot fail a review |

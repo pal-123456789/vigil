@@ -77,6 +77,9 @@ sealed      yes
 | `vigil version` | Print the version |
 | `vigil demo verify-take <trace>` | Check that a recorded take shows what its narration claims |
 | `vigil demo check` | Check the submission packet is complete, and that its evidence matches this commit |
+| `vigil serve-webhook` | Serve a GitHub webhook endpoint that triggers reviews |
+| `vigil outbox list` | Reviews whose write failed, with their last error |
+| `vigil outbox flush` | Retry those writes, carrying the same idempotency key so none is posted twice |
 
 ### Verified from a clean clone
 
@@ -193,6 +196,25 @@ fails it, and a truncated take is rejected because it is no longer sealed.
 The output also lists, explicitly, the plan's beat rules that **do not apply** to this build (pushing,
 autofix, per-side test runs) rather than asserting rules that could never pass. A verification tool that
 checks things the system cannot do produces confidence backed by nothing.
+
+## 📥 A failed write does not lose the review
+
+The expensive part of a review is composing it. If the POST then fails, throwing the composition away is
+a waste of the one thing that was hard: so it goes to a **durable outbox** instead.
+
+```bash
+uv run vigil outbox list            # what failed, and why
+uv run vigil outbox flush           # retry them
+```
+
+Three properties, and each is why a simpler design would be wrong:
+
+- **written and fsynced before the caller is told it was saved** — an in-memory queue that reports
+  success and then dies has lost the work while claiming to have kept it;
+- **the stored item carries the same idempotency key the effects ledger used**, so a flush racing a write
+  that actually landed cannot post the review twice. A retry nobody trusts is a retry nobody runs;
+- **an item that exhausts its attempts is kept and reported, never deleted.** A dropped item is an
+  invisible failure, and invisibility is the failure mode this project is built against.
 
 ## 💥 What happens when something breaks
 
@@ -378,7 +400,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->102<!--/V:modules--> modules · <!--V:src_lines-->21,718<!--/V:src_lines--> lines · <!--V:tests-->795<!--/V:tests--> tests · <!--V:test_lines-->11,097<!--/V:test_lines--> test lines**
+**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,035<!--/V:src_lines--> lines · <!--V:tests-->813<!--/V:tests--> tests · <!--V:test_lines-->11,329<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -467,7 +489,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->102<!--/V:modules--> modules, <!--V:src_lines-->21,718<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->103<!--/V:modules--> modules, <!--V:src_lines-->22,035<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -479,7 +501,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->795<!--/V:tests--> tests, <!--V:test_lines-->11,097<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->813<!--/V:tests--> tests, <!--V:test_lines-->11,329<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

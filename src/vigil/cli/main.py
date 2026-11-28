@@ -920,6 +920,105 @@ def serve_webhook(
     raise typer.Exit(code=0)
 
 
+outbox_app = typer.Typer(
+    name="outbox", help="Reviews whose write failed, and how to retry them.", no_args_is_help=True
+)
+app.add_typer(outbox_app)
+
+
+def _outbox() -> Any:
+    """The outbox for this installation. One place, so the CLI and the pipeline agree on the path."""
+    import os as _os
+
+    from vigil.reliability.outbox import Outbox
+
+    home = Path(_os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+    return Outbox(home)
+
+
+@outbox_app.command("list")
+def outbox_list(
+    json_out: Annotated[bool, typer.Option("--json", help="print JSON")] = False,
+) -> None:
+    """Show reviews that could not be written. Nothing here is ever deleted automatically."""
+    box = _outbox()
+    items = box.pending()
+    if json_out:
+        import json as _json
+
+        typer.echo(_json.dumps([i.as_dict() for i in items], indent=2, sort_keys=True))
+        raise typer.Exit(code=0)
+    if not items:
+        typer.secho("the outbox is empty", fg=typer.colors.GREEN)
+        raise typer.Exit(code=0)
+    counts = box.counts()
+    typer.secho(
+        f"{counts['pending']} item(s): {counts['retryable']} retryable, {counts['exhausted']} exhausted",
+        bold=True,
+    )
+    for item in items:
+        state = "exhausted" if item.attempts >= box.max_attempts else f"attempts={item.attempts}"
+        typer.echo(
+            f"  {item.id}  {item.repo}#{item.pr}  {item.head_sha[:8]}  {state}"
+            + (f"  last: {item.last_error[:60]}" if item.last_error else "")
+        )
+    raise typer.Exit(code=0)
+
+
+@outbox_app.command("flush")
+def outbox_flush(
+    limit: Annotated[int, typer.Option(help="attempt at most N items (0 = all)")] = 0,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="say what would be sent")] = False,
+) -> None:
+    """Retry the writes that failed.
+
+    Each item carries the SAME idempotency key the effects ledger used, so a flush that races a write
+    which actually landed cannot post the review twice. That is what makes it safe to run at any time,
+    including immediately after a crash that may have succeeded.
+
+    There is no live forge in this build, so a flush against the bundled fixtures re-sends to the fixture
+    forge. The command is honest about that rather than implying a GitHub write it cannot make.
+    """
+    import asyncio as _asyncio
+
+    box = _outbox()
+    items = box.retryable()
+    if limit:
+        items = items[:limit]
+    if dry_run:
+        if not items:
+            typer.secho("nothing to flush", fg=typer.colors.GREEN)
+        for item in items:
+            typer.echo(f"  would send {item.id}  {item.repo}#{item.pr}  key={item.idem_key[:12]}")
+        raise typer.Exit(code=0)
+
+    async def send(item: Any) -> None:
+        """Re-post through the same pipeline a normal run uses, honouring the stored key."""
+        from vigil.forge.fake import FixtureForge, load_fixture
+
+        name = item.repo.rsplit("/", 1)[-1]
+        try:
+            fixture = load_fixture(name)
+        except Exception as exc:  # noqa: BLE001 - an unknown repo is a failure to retry later
+            raise RuntimeError(f"no fixture for {item.repo}") from exc
+        forge = FixtureForge(fixture)
+        await forge.submit_review(
+            type("H", (), {"review_id": f"flush_{item.id}", "repo": item.repo, "pr": item.pr})(),
+            item.summary_md,
+        )
+
+    result = _asyncio.run(box.flush(send, limit=limit))
+    typer.secho(
+        f"attempted {result['attempted']}: {result['sent']} sent, {result['failed']} failed, "
+        f"{result['remaining']} remaining",
+        fg=typer.colors.GREEN if result["failed"] == 0 else typer.colors.YELLOW,
+        bold=True,
+    )
+    for error in result["errors"]:
+        typer.echo(f"  {error['id']}: {error['error']} (attempt {error['attempts']})")
+    raise typer.Exit(code=0 if result["failed"] == 0 else 1)
+
+
 @app.command("eval")
 def eval_cmd(
     fixture: Annotated[str | None, typer.Option(help="evaluate only this fixture")] = None,

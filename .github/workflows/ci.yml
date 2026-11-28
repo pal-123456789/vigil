@@ -111,7 +111,7 @@ jobs:
           test "$A" = "$B"
 
   site:
-    name: site (the browser checks: rule port, parser, chain, svg)
+    name: site (browser checks — rule port, parser, chain, svg)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

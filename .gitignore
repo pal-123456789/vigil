@@ -28,3 +28,11 @@ blueprint
 /tmp/
 *.orig
 *.rej
+
+# The kill LATCH. `vigil kill --latch` writes this, and a run that finds it stops before doing
+# anything -- so committing it would make every future run refuse to start, including a judge's.
+# It is a local control, never an artifact.
+STOP
+
+# A per-run kill request written by `vigil kill <RUN>`.
+kill/

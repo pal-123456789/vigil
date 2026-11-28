@@ -126,7 +126,23 @@ what changed since you last looked:
 uv run vigil run --repo fake:fx03 --pr 3 --mode replay --shadow
 ```
 
-**The watcher** runs unattended and reviews each new push, with the refusals stated rather than silent:
+**There are two unattended triggers.** `vigil watch` polls; a webhook endpoint lets GitHub push:
+
+```bash
+uv run vigil watch --interval 30          # poll: one review per (repo, pr, head_sha)
+```
+
+The webhook is the higher-risk surface, so it refuses more than it accepts: the HMAC-SHA256 signature is
+computed over the **raw bytes** GitHub sent (never over re-serialised JSON), compared with
+`hmac.compare_digest`, and a repeated `X-GitHub-Delivery` is dropped so a captured request cannot trigger
+the agent twice. **With no secret configured it accepts nothing** — there is no permissive development
+mode, because an endpoint that is permissive when unconfigured is permissive in production.
+
+```bash
+uv run vigil serve-webhook --help
+```
+
+**The watcher** polls and reviews each new push, with the refusals stated rather than silent:
 
 ```bash
 uv run vigil watch --interval 30
@@ -362,7 +378,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->101<!--/V:modules--> modules · <!--V:src_lines-->21,307<!--/V:src_lines--> lines · <!--V:tests-->732<!--/V:tests--> tests · <!--V:test_lines-->10,555<!--/V:test_lines--> test lines**
+**<!--V:modules-->102<!--/V:modules--> modules · <!--V:src_lines-->21,718<!--/V:src_lines--> lines · <!--V:tests-->795<!--/V:tests--> tests · <!--V:test_lines-->11,097<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -409,7 +425,7 @@ are the limits as they stand today, and each is marked in the trace at run time:
 | **Trap Pack** | **Built.** `scripts/trap_pack.py` runs all 20 traps through the real screen and writes `tests/trap_pack/RESULTS.md`. The sealed answer key is deliberately absent | — |
 | **Policy rows 14–27, 32–38** | Not implemented (rate caps, patch/push, labels). They fall through to DENY. The review rows 28–31 **are** implemented | — |
 | **Autofix / push** | Not implemented. There is no code path that pushes. The review is staged as PENDING, so a kill between stage and submit leaves nothing published | — |
-| **The scored corpus is three fixtures** | Two labelled defects and one clean control. That demonstrates the agent; it does not benchmark it. Every rate is printed with a Wilson interval, so `2/2` reads as `100% (2/2, 95% CI 34%-100%)` rather than as certainty | `EVAL-results.md` |
+| **The scored corpus is fourteen fixtures** | Ten labelled defects and **four clean controls**. That is a demonstration, not a benchmark: every rate is printed with a Wilson interval, so a perfect `10/10` reads as `100% (10/10, 95% CI 72%-100%)` rather than as certainty | `EVAL-results.md` |
 | **The watcher's dedupe is in-process** | A restart re-reviews a head the forge still lists, because the seen-set is not persisted. A ledger-backed version would fix it; it is not built | `trigger/watch.py` |
 | **No live GitHub forge** | The forge is a fixture. The *model* path is live; the forge protocol is real but no request leaves the machine | `forge/fake.py` |
 
@@ -451,7 +467,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->101<!--/V:modules--> modules, <!--V:src_lines-->21,307<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->102<!--/V:modules--> modules, <!--V:src_lines-->21,718<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -463,7 +479,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->732<!--/V:tests--> tests, <!--V:test_lines-->10,555<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->795<!--/V:tests--> tests, <!--V:test_lines-->11,097<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

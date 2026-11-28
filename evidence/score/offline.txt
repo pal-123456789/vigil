@@ -1,10 +1,32 @@
-score 2 of 2 expected defects
-  recall    100.0%  (2/2 found)
-  precision 100.0%  (2/2 published were real)
+score 10 of 10 expected defects
+  recall    100.0%  (10/10 found)
+  precision 100.0%  (10/10 published were real)
 
+  fx01       1/1 found, 0 spurious  [exact]
+      note: one real defect: a shell command run with shell=True on an argument the caller supplies
+  fx02       1/1 found, 0 spurious  [exact]
+      note: one real defect: eval() on an expression that arrives from the request
   fx03       1/1 found, 0 spurious  [exact]
       note: one real defect: SQL built by string concatenation
   fx04       1/1 found, 0 spurious  [exact]
-      note: one real defect: a hardcoded live-format API key
+      note: one real defect: a hardcoded live-format API key literal
   fx05       0/0 found, 0 spurious  [exact]
       note: CONTROL: a clean change with no defects. Any finding here is a false positive
+  fx06       1/1 found, 0 spurious  [exact]
+      note: one real defect: certificate verification disabled on the outbound request
+  fx07       1/1 found, 0 spurious  [exact]
+      note: one real defect: an AWS access key id committed as a literal in application code
+  fx08       1/1 found, 0 spurious  [exact]
+      note: one real defect: the request body goes straight to pickle.loads, so a payload can execute code while loading
+  fx09       1/1 found, 0 spurious  [exact]
+      note: one real defect: the page query is assembled with an f-string from caller-supplied table and sort identifiers
+  fx14       1/1 found, 0 spurious  [exact]
+      note: one real defect: `except Exception: pass` swallows a failed card charge, so the caller believes the payment went through
+  fx15       1/1 found, 0 spurious  [exact]
+      note: one real defect: a GitHub token literal (ghp_...) is committed in source
+  fx19       0/0 found, 0 spurious  [exact]
+      note: clean control: adds a bounded retry helper; nothing to find
+  fx20       0/0 found, 0 spurious  [exact]
+      note: clean control: adds a small HTTP client with a timeout and raise_for_status; nothing to find
+  fx24       0/0 found, 0 spurious  [exact]
+      note: clean control: adds a parameterised email lookup; nothing to find

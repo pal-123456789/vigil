@@ -1,0 +1,29 @@
+{
+  "name": "fx08",
+  "repo": "fake/fx08",
+  "pr": 1,
+  "title": "Decode queued webhook jobs in the API",
+  "body": "The job worker already stores each queued job as a pickled dict, so the API needs to turn an incoming body back into that dict before dispatching it.\n\nAdds `decode_job` and leaves the health endpoint alone.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/decode-jobs",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/webhooks.py b/src/app/webhooks.py\nindex 1111111..2222222 100644\n--- a/src/app/webhooks.py\n+++ b/src/app/webhooks.py\n@@ -1,7 +1,15 @@\n from __future__ import annotations\n \n-from flask import Response\n+import pickle\n \n+from flask import Request, Response\n \n+\n def health() -> Response:\n     return Response(\"ok\")\n+\n+\n+def decode_job(request: Request) -> dict:\n+    \"\"\"Turn a queued job payload into the mapping the worker expects.\"\"\"\n+    payload = request.get_data()\n+    return pickle.loads(payload)\n",
+  "files": {
+    "src/app/webhooks.py": "from __future__ import annotations\n\nimport pickle\n\nfrom flask import Request, Response\n\n\ndef health() -> Response:\n    return Response(\"ok\")\n\n\ndef decode_job(request: Request) -> dict:\n    \"\"\"Turn a queued job payload into the mapping the worker expects.\"\"\"\n    payload = request.get_data()\n    return pickle.loads(payload)\n"
+  },
+  "base_files": {
+    "src/app/webhooks.py": "from __future__ import annotations\n\nfrom flask import Response\n\n\ndef health() -> Response:\n    return Response(\"ok\")\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

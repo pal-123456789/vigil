@@ -73,7 +73,7 @@ class ProtectedPathAnalyzer:
                 findings.append(
                     Finding(
                         **make_finding(
-                            category="config",
+                            category="security",
                             severity="medium",
                             path=fd.path,
                             line=1 if not fd.hunks else max(1, fd.hunks[0].new_start),

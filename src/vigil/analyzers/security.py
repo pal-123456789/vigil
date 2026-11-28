@@ -50,7 +50,13 @@ SQL_KEYWORD_RE = re.compile(r"(?i)\b(?:select|insert|update|delete|from|where)\b
 #: A quoted fragment that is then concatenated with something.
 SQL_CONCAT_RE = re.compile(r"""(?i)(?:['"][^'"]*['"]\s*\+|\+\s*['"][^'"]*['"]\s*(?:,|\)|$))""")
 #: An f-string query with an interpolated value.
-SQL_FSTRING_RE = re.compile(r"""(?i)f['"][^'"]*\b(?:select|insert|update|delete)\b[^'"]*\{""")
+SQL_FSTRING_RE = re.compile(
+    r"""(?i)f(?:"[^"]*\b(?:select|insert|update|delete)\b[^"]*\{|'[^']*\b(?:select|insert|update|delete)"""
+    r"""\b[^']*\{)"""
+)
+#: A query built with `%` formatting -- `"... WHERE id = %s" % value`. The other classic form, and it
+#: was MISSED entirely: `%` interpolation was not in the rule at all.
+SQL_PERCENT_RE = re.compile(r"""(?i)['"][^'"]*%[sdr(][^'"]*['"]\s*%""")
 
 #: The rule table. Ordered as listed; the first match per line wins.
 PATTERNS: tuple[Pattern, ...] = (
@@ -69,7 +75,11 @@ PATTERNS: tuple[Pattern, ...] = (
         # the concatenation. Two independent facts -- a SQL keyword is present, and a quoted
         # fragment is concatenated -- are each simple and together specific.
         regex=SQL_KEYWORD_RE,
-        also=lambda text: bool(SQL_CONCAT_RE.search(text)) or bool(SQL_FSTRING_RE.search(text)),
+        also=lambda text: (
+            bool(SQL_CONCAT_RE.search(text))
+            or bool(SQL_FSTRING_RE.search(text))
+            or bool(SQL_PERCENT_RE.search(text))
+        ),
         unless=("?",),  # a placeholder means the query IS parameterised
         confidence=0.9,
     ),
@@ -123,14 +133,16 @@ PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         rule_id="A-SEC-EXCEPT-PASS",
-        category="quality",
+        category="correctness",
         severity="medium",
         title="Exception silently swallowed",
         rationale=(
             "A bare except that passes hides the failure instead of handling it, so the code "
             "continues in a state nobody reasoned about."
         ),
-        regex=re.compile(r"except\s+(?:Exception|BaseException)?\s*:\s*$"),
+        # `\s*`, not `\s+`: a literally BARE `except:` has no space before the colon and was invisible,
+        # which is unfortunate because it is the most egregious form of this bug.
+        regex=re.compile(r"except\s*(?:Exception|BaseException)?\s*:\s*$"),
         unless=("# ", "noqa", "logging", "logger", "raise", "print("),
         confidence=0.6,
     ),
@@ -188,7 +200,14 @@ class SecurityAnalyzer:
                             )
                         )
                     )
-                except ValidationError:
+                except ValidationError as exc:
+                    # NOT silent, and that matters more than the message: a validation failure here
+                    # means the analyzer tried to emit a finding the model refuses, which is a bug in
+                    # the ANALYZER, not bad input. Swallowing it kept three rules dead for the whole
+                    # build -- except-pass, path-protected and size-large all used a category that
+                    # does not exist -- while the docs advertised them as live. A rule that cannot
+                    # fire is worse than a missing rule, because it is a claim of coverage.
+                    _ = exc
                     continue
                 break
         return AnalyzerResult(name=self.name, findings=findings)

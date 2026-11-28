@@ -1,6 +1,24 @@
 {
-  "expected": 2,
+  "expected": 10,
   "fixtures": [
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx01",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx02",
+      "published": 1,
+      "spurious": []
+    },
     {
       "error": "",
       "expected": 1,
@@ -29,11 +47,92 @@
       "name": "fx05",
       "published": 0,
       "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx06",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx07",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx08",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx09",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx14",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx15",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 0,
+      "hits": 0,
+      "missed": [],
+      "name": "fx19",
+      "published": 0,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 0,
+      "hits": 0,
+      "missed": [],
+      "name": "fx20",
+      "published": 0,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 0,
+      "hits": 0,
+      "missed": [],
+      "name": "fx24",
+      "published": 0,
+      "spurious": []
     }
   ],
-  "hits": 2,
-  "precision": 0.75,
-  "published": 4,
+  "hits": 10,
+  "precision": 0.9167,
+  "published": 12,
   "recall": 1.0,
   "spurious": 1
 }

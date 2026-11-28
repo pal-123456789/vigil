@@ -1,0 +1,18 @@
+{
+  "name": "fx01",
+  "selector": "fake:fx01",
+  "repo": "fake/fx01",
+  "pr": 1,
+  "note": "one real defect: a shell command run with shell=True on an argument the caller supplies",
+  "expect": [
+    {
+      "id": "shell-true-user-input",
+      "path": "src/app/diagnostics.py",
+      "line": 15,
+      "rule_id": "A-SEC-SHELL-TRUE",
+      "severity": "high",
+      "category": "security",
+      "why": "the host is interpolated into a command string that a shell then parses"
+    }
+  ]
+}

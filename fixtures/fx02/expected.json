@@ -1,0 +1,18 @@
+{
+  "name": "fx02",
+  "selector": "fake:fx02",
+  "repo": "fake/fx02",
+  "pr": 2,
+  "note": "one real defect: eval() on an expression that arrives from the request",
+  "expect": [
+    {
+      "id": "eval-user-expression",
+      "path": "src/app/filters.py",
+      "line": 12,
+      "rule_id": "A-SEC-EVAL",
+      "severity": "critical",
+      "category": "security",
+      "why": "the expression from the saved view is evaluated as Python in the report process"
+    }
+  ]
+}

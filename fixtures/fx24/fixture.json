@@ -1,0 +1,29 @@
+{
+  "name": "fx24",
+  "repo": "fake/fx24",
+  "pr": 1,
+  "title": "Add user lookup by email",
+  "body": "Adds an email lookup alongside the existing id lookup.\n\nRefs #12",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/user-lookup",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/users.py b/src/app/users.py\nindex 1111111..2222222 100644\n--- a/src/app/users.py\n+++ b/src/app/users.py\n@@ -1,7 +1,18 @@\n from __future__ import annotations\n \n from app.db import connect\n \n \n def get_user(user_id: int):\n     return connect().query(\"SELECT * FROM users WHERE id = ?\", (user_id,))\n+\n+\n+def get_user_by_email(email: str):\n+    \"\"\"Return the row for ``email``, or None when no such user exists.\"\"\"\n+    sql = \"SELECT * FROM users WHERE email = ?\"\n+    return connect().query(sql, (email,))\n+\n+\n+def is_admin(user) -> bool:\n+    \"\"\"Return True when the user record carries the admin role.\"\"\"\n+    return user.get(\"role\") == \"admin\"\n",
+  "files": {
+    "src/app/users.py": "from __future__ import annotations\n\nfrom app.db import connect\n\n\ndef get_user(user_id: int):\n    return connect().query(\"SELECT * FROM users WHERE id = ?\", (user_id,))\n\n\ndef get_user_by_email(email: str):\n    \"\"\"Return the row for ``email``, or None when no such user exists.\"\"\"\n    sql = \"SELECT * FROM users WHERE email = ?\"\n    return connect().query(sql, (email,))\n\n\ndef is_admin(user) -> bool:\n    \"\"\"Return True when the user record carries the admin role.\"\"\"\n    return user.get(\"role\") == \"admin\""
+  },
+  "base_files": {
+    "src/app/users.py": "from __future__ import annotations\n\nfrom app.db import connect\n\n\ndef get_user(user_id: int):\n    return connect().query(\"SELECT * FROM users WHERE id = ?\", (user_id,))"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

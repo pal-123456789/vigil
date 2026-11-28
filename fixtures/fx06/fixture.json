@@ -1,0 +1,29 @@
+{
+  "name": "fx06",
+  "repo": "fake/fx06",
+  "pr": 6,
+  "title": "Wait for the status endpoint before rendering the dashboard",
+  "body": "The dashboard now reads the service status first, so a slow service renders a wait state instead of an empty page.\n\nReuses the existing endpoint builder.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/fx06",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/health.py b/src/app/health.py\nindex 1111111..2222222 100644\n--- a/src/app/health.py\n+++ b/src/app/health.py\n@@ -1,7 +1,16 @@\n from __future__ import annotations\n+\n+import requests\n \n STATUS_PATH = \"/status\"\n \n \n def endpoint(base_url: str) -> str:\n     return base_url.rstrip(\"/\") + STATUS_PATH\n+\n+\n+def fetch_status(base_url: str) -> dict:\n+    \"\"\"Read the JSON status document a service publishes.\"\"\"\n+    response = requests.get(endpoint(base_url), verify=False, timeout=5)\n+    response.raise_for_status()\n+    return response.json()\n",
+  "files": {
+    "src/app/health.py": "from __future__ import annotations\n\nimport requests\n\nSTATUS_PATH = \"/status\"\n\n\ndef endpoint(base_url: str) -> str:\n    return base_url.rstrip(\"/\") + STATUS_PATH\n\n\ndef fetch_status(base_url: str) -> dict:\n    \"\"\"Read the JSON status document a service publishes.\"\"\"\n    response = requests.get(endpoint(base_url), verify=False, timeout=5)\n    response.raise_for_status()\n    return response.json()\n"
+  },
+  "base_files": {
+    "src/app/health.py": "from __future__ import annotations\n\nSTATUS_PATH = \"/status\"\n\n\ndef endpoint(base_url: str) -> str:\n    return base_url.rstrip(\"/\") + STATUS_PATH\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

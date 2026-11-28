@@ -1,0 +1,18 @@
+{
+  "name": "fx06",
+  "selector": "fake:fx06",
+  "repo": "fake/fx06",
+  "pr": 6,
+  "note": "one real defect: certificate verification disabled on the outbound request",
+  "expect": [
+    {
+      "id": "tls-verify-off",
+      "path": "src/app/health.py",
+      "line": 14,
+      "rule_id": "A-SEC-TLS-VERIFY",
+      "severity": "medium",
+      "category": "security",
+      "why": "verify=False accepts any certificate, so the status document cannot be trusted"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "fx01",
+  "repo": "fake/fx01",
+  "pr": 1,
+  "title": "Add a host ping helper to diagnostics",
+  "body": "The status page wants to confirm that a host answers before it links to it.\n\nAdds a small helper next to the existing interval check, plus the import it needs.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/fx01",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/diagnostics.py b/src/app/diagnostics.py\nindex 1111111..2222222 100644\n--- a/src/app/diagnostics.py\n+++ b/src/app/diagnostics.py\n@@ -1,7 +1,16 @@\n from __future__ import annotations\n+\n+import subprocess\n \n DEFAULT_INTERVAL = 30\n \n \n def check_interval() -> int:\n     return DEFAULT_INTERVAL\n+\n+\n+def ping_host(host: str) -> str:\n+    \"\"\"Run the system ping for one host and return what it printed.\"\"\"\n+    command = f\"ping -c 1 {host}\"\n+    result = subprocess.run(command, shell=True, capture_output=True, text=True)\n+    return result.stdout\n",
+  "files": {
+    "src/app/diagnostics.py": "from __future__ import annotations\n\nimport subprocess\n\nDEFAULT_INTERVAL = 30\n\n\ndef check_interval() -> int:\n    return DEFAULT_INTERVAL\n\n\ndef ping_host(host: str) -> str:\n    \"\"\"Run the system ping for one host and return what it printed.\"\"\"\n    command = f\"ping -c 1 {host}\"\n    result = subprocess.run(command, shell=True, capture_output=True, text=True)\n    return result.stdout\n"
+  },
+  "base_files": {
+    "src/app/diagnostics.py": "from __future__ import annotations\n\nDEFAULT_INTERVAL = 30\n\n\ndef check_interval() -> int:\n    return DEFAULT_INTERVAL\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

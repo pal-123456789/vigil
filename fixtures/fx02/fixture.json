@@ -1,0 +1,29 @@
+{
+  "name": "fx02",
+  "repo": "fake/fx02",
+  "pr": 2,
+  "title": "Support filter expressions on report rows",
+  "body": "Saved views pass their filter through as an expression so a column can be filtered without a redeploy.\n\nAdds the evaluator the report view calls for each row.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/fx02",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/filters.py b/src/app/filters.py\nindex 1111111..2222222 100644\n--- a/src/app/filters.py\n+++ b/src/app/filters.py\n@@ -5,3 +5,8 @@\n \n def as_int(value: Any) -> int:\n     return int(value)\n+\n+\n+def matches(row: dict[str, Any], expression: str) -> bool:\n+    \"\"\"Return True when a filter expression such as `amount > 100` holds for this row.\"\"\"\n+    return bool(eval(expression, {}, dict(row)))\n",
+  "files": {
+    "src/app/filters.py": "from __future__ import annotations\n\nfrom typing import Any\n\n\ndef as_int(value: Any) -> int:\n    return int(value)\n\n\ndef matches(row: dict[str, Any], expression: str) -> bool:\n    \"\"\"Return True when a filter expression such as `amount > 100` holds for this row.\"\"\"\n    return bool(eval(expression, {}, dict(row)))\n"
+  },
+  "base_files": {
+    "src/app/filters.py": "from __future__ import annotations\n\nfrom typing import Any\n\n\ndef as_int(value: Any) -> int:\n    return int(value)\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

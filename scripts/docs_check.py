@@ -87,6 +87,8 @@ REQUIRED_CAPABILITIES: tuple[tuple[str, str], ...] = (
     ("circuit breaker", "README.md"),
     ("chaos", "README.md"),
     ("verify-take", "README.md"),
+    ("webhook", "README.md"),
+    ("webhook", "SAFETY.md"),
     ("vigil demo check", "README.md"),
     ("JUDGE.md", "README.md"),
     ("idempotency", "README.md"),

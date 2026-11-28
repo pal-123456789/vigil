@@ -1,0 +1,18 @@
+{
+  "name": "fx09",
+  "selector": "fake:fx09",
+  "repo": "fake/fx09",
+  "pr": 1,
+  "note": "one real defect: the page query is assembled with an f-string from caller-supplied table and sort identifiers",
+  "expect": [
+    {
+      "id": "sql-fstring",
+      "path": "src/app/reports.py",
+      "line": 12,
+      "rule_id": "A-SEC-SQL-STRING",
+      "severity": "high",
+      "category": "security",
+      "why": "the table name and sort column are interpolated into the query text instead of being bound or allowlisted"
+    }
+  ]
+}

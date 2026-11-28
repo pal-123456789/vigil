@@ -1,0 +1,29 @@
+{
+  "name": "fx19",
+  "repo": "fake/fx19",
+  "pr": 1,
+  "title": "Add a bounded retry helper",
+  "body": "Adds a retry helper for flaky outbound calls. It backs off linearly and gives up after a fixed number of attempts.\n\nUsed by the ingest worker.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/retry-helper",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/retry.py b/src/app/retry.py\nindex 1111111..2222222 100644\n--- a/src/app/retry.py\n+++ b/src/app/retry.py\n@@ -1,3 +1,33 @@\n \"\"\"Retry helpers for flaky calls.\"\"\"\n \n from __future__ import annotations\n+\n+import time\n+from collections.abc import Callable\n+from typing import TypeVar\n+\n+T = TypeVar(\"T\")\n+\n+MAX_ATTEMPTS = 5\n+BASE_DELAY = 0.25\n+\n+\n+def retry(\n+    operation: Callable[[], T],\n+    attempts: int = MAX_ATTEMPTS,\n+    delay: float = BASE_DELAY,\n+) -> T:\n+    \"\"\"Call ``operation`` until it succeeds or the attempt budget runs out.\"\"\"\n+    remaining = attempts\n+    last_error: Exception | None = None\n+    while remaining > 0:\n+        remaining -= 1\n+        try:\n+            return operation()\n+        except (ConnectionError, TimeoutError) as exc:\n+            last_error = exc\n+            if remaining:\n+                time.sleep(delay * (attempts - remaining))\n+    if last_error is not None:\n+        raise last_error\n+    raise RuntimeError(\"retry called with a non-positive attempt budget\")\n",
+  "files": {
+    "src/app/retry.py": "\"\"\"Retry helpers for flaky calls.\"\"\"\n\nfrom __future__ import annotations\n\nimport time\nfrom collections.abc import Callable\nfrom typing import TypeVar\n\nT = TypeVar(\"T\")\n\nMAX_ATTEMPTS = 5\nBASE_DELAY = 0.25\n\n\ndef retry(\n    operation: Callable[[], T],\n    attempts: int = MAX_ATTEMPTS,\n    delay: float = BASE_DELAY,\n) -> T:\n    \"\"\"Call ``operation`` until it succeeds or the attempt budget runs out.\"\"\"\n    remaining = attempts\n    last_error: Exception | None = None\n    while remaining > 0:\n        remaining -= 1\n        try:\n            return operation()\n        except (ConnectionError, TimeoutError) as exc:\n            last_error = exc\n            if remaining:\n                time.sleep(delay * (attempts - remaining))\n    if last_error is not None:\n        raise last_error\n    raise RuntimeError(\"retry called with a non-positive attempt budget\")"
+  },
+  "base_files": {
+    "src/app/retry.py": "\"\"\"Retry helpers for flaky calls.\"\"\"\n\nfrom __future__ import annotations"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

@@ -807,6 +807,119 @@ def demo_verify_take(
     raise typer.Exit(code=0)
 
 
+@app.command("serve-webhook")
+def serve_webhook(
+    host: Annotated[str, typer.Option(help="bind address (default: loopback only)")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="bind port")] = 8788,
+    secret_var: Annotated[
+        str, typer.Option(help="the environment variable holding the webhook secret")
+    ] = "VIGIL_WEBHOOK_SECRET",  # noqa: S107 - the NAME of a variable, not a credential
+    mode: Annotated[str, typer.Option(help="offline | replay | live")] = "replay",
+    shadow: Annotated[bool, typer.Option("--shadow", help="compose reviews and write nothing")] = False,
+) -> None:
+    """Serve a GitHub webhook endpoint that triggers reviews.
+
+    An endpoint that starts an agent is the highest-risk surface in this project, so this refuses more
+    than it accepts: no secret configured means every request is rejected, the signature is checked over
+    the raw bytes, and a repeated delivery id is dropped.
+
+    It binds to LOOPBACK by default. Exposing it is a deliberate act -- put a TLS-terminating proxy in
+    front -- because a GitHub webhook that is reachable in the clear hands the payload to anyone on the
+    path.
+    """
+    import asyncio as _asyncio
+    import os as _os
+
+    from vigil.config import load_settings
+    from vigil.forge.fake import FixtureForge, load_fixture
+    from vigil.models import Trigger
+    from vigil.runs import build_run
+    from vigil.runtime import ToolDeps
+    from vigil.trigger.webhook import WebhookEvent, create_webhook_app
+
+    secret = _os.environ.get(secret_var, "")
+    if not secret:
+        typer.secho(
+            f"warning: {secret_var} is not set, so every request will be REJECTED. "
+            "That is deliberate: an endpoint with no secret must not accept anything.",
+            fg=typer.colors.YELLOW,
+            bold=True,
+        )
+
+    settings = load_settings()
+    home = Path(_os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+
+    async def review(event: WebhookEvent) -> str:
+        """Review one pull request, but only the fixtures this build can actually serve.
+
+        The offline build has no GitHub client, so an unattended webhook can only act on a repository it
+        has a fixture for. It says so instead of pretending, and the refusal is visible in the response.
+        """
+        name = event.repo.rsplit("/", 1)[-1]
+        try:
+            fixture = load_fixture(name)
+        except Exception:  # noqa: BLE001 - an unknown repo is a refusal, not a crash
+            typer.secho(
+                f"  refusing {event.repo}#{event.pr}: no fixture named {name!r}. This build reviews "
+                f"fixtures only; a live forge would be used here.",
+                fg=typer.colors.YELLOW,
+            )
+            return "refused: no fixture for this repository"
+
+        forge = FixtureForge(fixture)
+        if shadow:
+            from vigil.shadow.forge import ShadowForge
+
+            forge = ShadowForge(forge)
+        wired = build_run(
+            settings=settings,
+            trigger=Trigger(
+                kind="webhook",
+                repo=fixture.repo,
+                pr=fixture.pr,
+                head_sha=event.head_sha,
+                mode=mode,  # type: ignore[arg-type]
+            ),
+            deps=ToolDeps(forge=forge),
+            trace_path=home / "traces" / f"webhook-{event.pr}-{event.head_sha[:8]}.jsonl",
+        )
+        summary = await wired.drive()
+        n = len(wired.ctx.state.findings)
+        typer.secho(
+            f"  reviewed {event.repo}#{event.pr}: {summary.get('status')}, {n} finding(s)",
+            fg=typer.colors.GREEN,
+        )
+        return str(summary.get("status"))
+
+    #: Tasks in flight, kept referenced until they finish. `ensure_future` returns a task the event loop
+    #: only holds WEAKLY, so dropping the reference lets the garbage collector cancel the review between
+    #: the 200 and the work -- the request would be acknowledged and nothing would happen.
+    in_flight: set[Any] = set()
+
+    def on_event(event: WebhookEvent) -> None:
+        typer.secho(
+            f"  {event.action:<12} {event.repo}#{event.pr} {event.head_sha[:8]}",
+            fg=typer.colors.CYAN,
+        )
+        task = _asyncio.ensure_future(review(event))
+        in_flight.add(task)
+        task.add_done_callback(in_flight.discard)
+
+    app = create_webhook_app(secret=secret, on_event=on_event)
+    typer.secho(
+        f"webhook on http://{host}:{port}/webhook  (armed: {bool(secret)})",
+        fg=typer.colors.GREEN if secret else typer.colors.YELLOW,
+        bold=True,
+    )
+    try:
+        import uvicorn
+
+        uvicorn.run(app, host=host, port=port, log_level="warning")
+    except KeyboardInterrupt:
+        typer.echo("interrupted")
+    raise typer.Exit(code=0)
+
+
 @app.command("eval")
 def eval_cmd(
     fixture: Annotated[str | None, typer.Option(help="evaluate only this fixture")] = None,

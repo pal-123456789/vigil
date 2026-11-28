@@ -1,0 +1,18 @@
+{
+  "name": "fx08",
+  "selector": "fake:fx08",
+  "repo": "fake/fx08",
+  "pr": 1,
+  "note": "one real defect: the request body goes straight to pickle.loads, so a payload can execute code while loading",
+  "expect": [
+    {
+      "id": "unsafe-deserialisation",
+      "path": "src/app/webhooks.py",
+      "line": 15,
+      "rule_id": "A-SEC-PICKLE",
+      "severity": "high",
+      "category": "security",
+      "why": "an unpickled request body can run arbitrary code during load"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "fx07",
+  "selector": "fake:fx07",
+  "repo": "fake/fx07",
+  "pr": 7,
+  "note": "one real defect: an AWS access key id committed as a literal in application code",
+  "expect": [
+    {
+      "id": "hardcoded-aws-key",
+      "path": "src/app/reports/upload.py",
+      "line": 16,
+      "rule_id": "A-SECRET-aws_key",
+      "severity": "critical",
+      "category": "security",
+      "why": "a credential is committed in the diff and must be rotated, not only deleted"
+    }
+  ]
+}

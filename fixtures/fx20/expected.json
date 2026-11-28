@@ -1,0 +1,8 @@
+{
+  "name": "fx20",
+  "selector": "fake:fx20",
+  "repo": "fake/fx20",
+  "pr": 1,
+  "note": "clean control: adds a small HTTP client with a timeout and raise_for_status; nothing to find",
+  "expect": []
+}

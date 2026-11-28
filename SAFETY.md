@@ -26,6 +26,8 @@
 | **A watcher cannot write** | ✅ **by construction** | `trigger/watch.py`: `WatchForge` has one method, and it is a read |
 | **A fault never causes a write** | ✅ **tested** | `tests/reliability/test_chaos.py`: every fault scenario asserts the forge received no push, and the review was still posted |
 | **A kill is never smoothed over by a retry** | ✅ **implemented** | `reliability/retry.py` checks the token before every attempt and before every sleep; `Cancelled` and `PermanentError` are refused structurally even if a caller lists `Exception` |
+| **A webhook cannot be forged or replayed** | ✅ **implemented** | `trigger/webhook.py`: HMAC-SHA256 over the raw bytes, `compare_digest`, a bounded delivery log, and a body-size limit; **no secret means nothing is accepted** |
+| **Every advertised analyzer can actually fire** | ✅ **tested** | `tests/analyzers/test_rules_are_live.py`: three rules were dead for the whole build because they used a category that does not exist, and the analyzer swallowed the error |
 | **A commit status is a report, not a gate** | ✅ **implemented** | `forge/checkrun.py`: the conclusion says the AGENT worked, never "code approved"; a forge that refuses a status is recorded as a degradation, so a UI problem cannot fail a review |
 | **Kill Switch** — one action stops everything, pending calls cancelled | ✅ **implemented** | `cancel.py`, `util/aio.py`, `monitor/{auth,channels,server}.py` |
 | **Audit Trail** — enough detail to reconstruct and replay | ✅ **implemented** | `trace/writer.py`, `security/seal.py` |

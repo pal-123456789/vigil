@@ -1,0 +1,8 @@
+{
+  "name": "fx19",
+  "selector": "fake:fx19",
+  "repo": "fake/fx19",
+  "pr": 1,
+  "note": "clean control: adds a bounded retry helper; nothing to find",
+  "expect": []
+}

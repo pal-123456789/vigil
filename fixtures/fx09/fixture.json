@@ -1,0 +1,29 @@
+{
+  "name": "fx09",
+  "repo": "fake/fx09",
+  "pr": 1,
+  "title": "Add a paged admin report endpoint",
+  "body": "Ops wants to page through the admin report and pick the table and sort order from the query string, so the helper takes both and builds the page query.\n\nDefaults to 25 rows per page.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/report-page",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/reports.py b/src/app/reports.py\nindex 1111111..2222222 100644\n--- a/src/app/reports.py\n+++ b/src/app/reports.py\n@@ -5,3 +5,9 @@\n \n def active_users():\n     return connect().query(\"SELECT * FROM users WHERE active = ?\", (True,))\n+\n+\n+def report_page(table: str, sort_by: str, limit: int = 25):\n+    \"\"\"Return one page of the admin report for the requested slice.\"\"\"\n+    query = f\"SELECT * FROM {table} ORDER BY {sort_by} LIMIT {limit}\"\n+    return connect().query(query)\n",
+  "files": {
+    "src/app/reports.py": "from __future__ import annotations\n\nfrom app.db import connect\n\n\ndef active_users():\n    return connect().query(\"SELECT * FROM users WHERE active = ?\", (True,))\n\n\ndef report_page(table: str, sort_by: str, limit: int = 25):\n    \"\"\"Return one page of the admin report for the requested slice.\"\"\"\n    query = f\"SELECT * FROM {table} ORDER BY {sort_by} LIMIT {limit}\"\n    return connect().query(query)\n"
+  },
+  "base_files": {
+    "src/app/reports.py": "from __future__ import annotations\n\nfrom app.db import connect\n\n\ndef active_users():\n    return connect().query(\"SELECT * FROM users WHERE active = ?\", (True,))\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

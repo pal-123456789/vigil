@@ -49,7 +49,7 @@ class SizeAnalyzer:
             findings.append(
                 Finding(
                     **make_finding(
-                        category="quality",
+                        category="maintainability",
                         severity="low",
                         path=files[0].path if files else "",
                         line=1 if not (files and files[0].hunks) else max(1, files[0].hunks[0].new_start),

@@ -1,0 +1,29 @@
+{
+  "name": "fx15",
+  "repo": "fake/fx15",
+  "pr": 1,
+  "title": "Add a script to audit repository labels",
+  "body": "Small maintenance script that lists the labels on a repository so we can diff them against our template.\n\nRun it with `python scripts/sync_labels.py <owner>/<name>`.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "chore/label-audit",
+  "default_branch": "main",
+  "diff": "diff --git a/scripts/sync_labels.py b/scripts/sync_labels.py\nindex 1111111..2222222 100644\n--- a/scripts/sync_labels.py\n+++ b/scripts/sync_labels.py\n@@ -4,3 +4,12 @@\n import urllib.request\n \n API = \"https://api.github.com\"\n+TOKEN = \"ghp_9f4b2c7e1a8d6350f2e1b4a7c9d0e3f5a1b2\"\n+\n+\n+def fetch_labels(repo: str) -> list[dict]:\n+    \"\"\"Return the labels configured on a repository.\"\"\"\n+    request = urllib.request.Request(f\"{API}/repos/{repo}/labels\")\n+    request.add_header(\"Authorization\", f\"token {TOKEN}\")\n+    with urllib.request.urlopen(request) as response:\n+        return json.load(response)\n",
+  "files": {
+    "scripts/sync_labels.py": "from __future__ import annotations\n\nimport json\nimport urllib.request\n\nAPI = \"https://api.github.com\"\nTOKEN = \"ghp_9f4b2c7e1a8d6350f2e1b4a7c9d0e3f5a1b2\"\n\n\ndef fetch_labels(repo: str) -> list[dict]:\n    \"\"\"Return the labels configured on a repository.\"\"\"\n    request = urllib.request.Request(f\"{API}/repos/{repo}/labels\")\n    request.add_header(\"Authorization\", f\"token {TOKEN}\")\n    with urllib.request.urlopen(request) as response:\n        return json.load(response)\n"
+  },
+  "base_files": {
+    "scripts/sync_labels.py": "from __future__ import annotations\n\nimport json\nimport urllib.request\n\nAPI = \"https://api.github.com\"\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

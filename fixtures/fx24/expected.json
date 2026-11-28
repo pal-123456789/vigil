@@ -1,0 +1,8 @@
+{
+  "name": "fx24",
+  "selector": "fake:fx24",
+  "repo": "fake/fx24",
+  "pr": 1,
+  "note": "clean control: adds a parameterised email lookup; nothing to find",
+  "expect": []
+}

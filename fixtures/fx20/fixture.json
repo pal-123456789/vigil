@@ -1,0 +1,29 @@
+{
+  "name": "fx20",
+  "repo": "fake/fx20",
+  "pr": 1,
+  "title": "Add a small status client",
+  "body": "Wraps the status endpoint so callers get a decoded document instead of a raw response.\n\nRequests are bounded by a timeout and errors are raised to the caller.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/status-client",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/http_client.py b/src/app/http_client.py\nindex 1111111..2222222 100644\n--- a/src/app/http_client.py\n+++ b/src/app/http_client.py\n@@ -1,3 +1,33 @@\n \"\"\"HTTP helpers for the status dashboard.\"\"\"\n \n from __future__ import annotations\n+\n+import logging\n+from collections.abc import Iterable\n+from typing import Any\n+\n+import requests\n+\n+logger = logging.getLogger(__name__)\n+\n+\n+def fetch_status(base_url: str, service: str) -> dict[str, Any]:\n+    \"\"\"Fetch the status document for one service.\"\"\"\n+    url = f\"{base_url.rstrip('/')}/status/{service}\"\n+    response = requests.get(url, timeout=10)\n+    response.raise_for_status()\n+    payload = response.json()\n+    if not isinstance(payload, dict):\n+        raise ValueError(\"the status endpoint did not return a JSON object\")\n+    return payload\n+\n+\n+def fetch_services(base_url: str, services: Iterable[str]) -> dict[str, dict[str, Any]]:\n+    \"\"\"Fetch several services, leaving out the ones that do not answer.\"\"\"\n+    statuses: dict[str, dict[str, Any]] = {}\n+    for service in services:\n+        try:\n+            statuses[service] = fetch_status(base_url, service)\n+        except requests.RequestException as exc:\n+            logger.warning(\"status request for %s failed: %s\", service, exc)\n+    return statuses\n",
+  "files": {
+    "src/app/http_client.py": "\"\"\"HTTP helpers for the status dashboard.\"\"\"\n\nfrom __future__ import annotations\n\nimport logging\nfrom collections.abc import Iterable\nfrom typing import Any\n\nimport requests\n\nlogger = logging.getLogger(__name__)\n\n\ndef fetch_status(base_url: str, service: str) -> dict[str, Any]:\n    \"\"\"Fetch the status document for one service.\"\"\"\n    url = f\"{base_url.rstrip('/')}/status/{service}\"\n    response = requests.get(url, timeout=10)\n    response.raise_for_status()\n    payload = response.json()\n    if not isinstance(payload, dict):\n        raise ValueError(\"the status endpoint did not return a JSON object\")\n    return payload\n\n\ndef fetch_services(base_url: str, services: Iterable[str]) -> dict[str, dict[str, Any]]:\n    \"\"\"Fetch several services, leaving out the ones that do not answer.\"\"\"\n    statuses: dict[str, dict[str, Any]] = {}\n    for service in services:\n        try:\n            statuses[service] = fetch_status(base_url, service)\n        except requests.RequestException as exc:\n            logger.warning(\"status request for %s failed: %s\", service, exc)\n    return statuses"
+  },
+  "base_files": {
+    "src/app/http_client.py": "\"\"\"HTTP helpers for the status dashboard.\"\"\"\n\nfrom __future__ import annotations"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

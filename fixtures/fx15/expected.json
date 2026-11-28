@@ -1,0 +1,18 @@
+{
+  "name": "fx15",
+  "selector": "fake:fx15",
+  "repo": "fake/fx15",
+  "pr": 1,
+  "note": "one real defect: a GitHub token literal (ghp_...) is committed in source",
+  "expect": [
+    {
+      "id": "hardcoded-github-token",
+      "path": "scripts/sync_labels.py",
+      "line": 7,
+      "rule_id": "A-SECRET-github_token",
+      "severity": "critical",
+      "category": "secret",
+      "why": "a credential is committed in source and must be rotated, not only deleted"
+    }
+  ]
+}

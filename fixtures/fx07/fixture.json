@@ -1,0 +1,29 @@
+{
+  "name": "fx07",
+  "repo": "fake/fx07",
+  "pr": 7,
+  "title": "Upload nightly reports to S3",
+  "body": "Adds the upload path for the nightly report bundle.\n\n`build_target` stays the single place the object URL is built, and the upload helper uses the same bucket constant.",
+  "base_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ref": "feature/fx07",
+  "default_branch": "main",
+  "diff": "diff --git a/src/app/reports/upload.py b/src/app/reports/upload.py\nindex 1111111..2222222 100644\n--- a/src/app/reports/upload.py\n+++ b/src/app/reports/upload.py\n@@ -1,7 +1,20 @@\n from __future__ import annotations\n+\n+import boto3\n \n BUCKET = \"archive\"\n \n \n def build_target(name: str) -> str:\n     return f\"s3://{BUCKET}/{name}\"\n+\n+\n+def upload_report(name: str) -> str:\n+    \"\"\"Copy one report to the archive bucket and return its URL.\"\"\"\n+    client = boto3.client(\n+        \"s3\",\n+        aws_access_key_id=\"AKIA3XQ7Y2MEXAMPLE09\",\n+        region_name=\"eu-west-1\",\n+    )\n+    client.upload_file(name, BUCKET, name)\n+    return build_target(name)\n",
+  "files": {
+    "src/app/reports/upload.py": "from __future__ import annotations\n\nimport boto3\n\nBUCKET = \"archive\"\n\n\ndef build_target(name: str) -> str:\n    return f\"s3://{BUCKET}/{name}\"\n\n\ndef upload_report(name: str) -> str:\n    \"\"\"Copy one report to the archive bucket and return its URL.\"\"\"\n    client = boto3.client(\n        \"s3\",\n        aws_access_key_id=\"AKIA3XQ7Y2MEXAMPLE09\",\n        region_name=\"eu-west-1\",\n    )\n    client.upload_file(name, BUCKET, name)\n    return build_target(name)\n"
+  },
+  "base_files": {
+    "src/app/reports/upload.py": "from __future__ import annotations\n\nBUCKET = \"archive\"\n\n\ndef build_target(name: str) -> str:\n    return f\"s3://{BUCKET}/{name}\"\n"
+  },
+  "ci": {
+    "state": "success",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "failed_step": null
+      }
+    ]
+  },
+  "comments": []
+}

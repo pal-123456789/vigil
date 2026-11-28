@@ -164,31 +164,47 @@ class ProcessSandbox:
         )
 
     def _bind_path(self, ws: Workspace, value: str) -> str:
-        """Rewrite a container mount path inside a single argument, preserving any suffix.
+        """Rewrite a container mount path inside ONE argument, preserving any suffix.
 
-        Only arguments that START with a mount are rewritten, so a path that merely contains the
-        text is left alone.
+        Shared by both forms, which is the point: the plain form (`/w/x`) and the `key=/w/x` form
+        (`--junitxml=/w/x`) must go through the SAME checks. They did not, and a sandboxed child wrote
+        to the real `/tmp` through `--junitxml=/w//tmp/...` -- the absolute suffix replaced the mount
+        base entirely, and no `..` test stood in the way on that branch.
+
+        Two refusals, and both are reachable without a single dot:
+
+        * a suffix containing `..` does not survive translation, because the container would resolve
+          it inside its own rootfs while `Path(host) / "../.."` points outside the workspace;
+        * an ABSOLUTE suffix would replace `host` rather than join it, so it is refused too.
         """
         mounts = {TREE_RO: ws.tree_ro, RW: ws.patched or ws.tree_ro, OUT: ws.out}
         for mount, host in mounts.items():
-            if value == mount:
-                return str(host)
-            if value.startswith(f"{mount}/"):
-                suffix = value[len(mount) + 1 :]
-                # A `..` in a mount-relative path does not survive translation: the container
-                # resolves it inside its own rootfs, while `Path(host) / "../../etc/passwd"`
-                # points outside the workspace. Refuse rather than silently re-point it.
-                if ".." in Path(suffix).parts:
-                    raise SandboxUnavailable(
-                        "path_escape", f"{value!r} escapes the workspace mount {mount!r}"
-                    )
-                return str(Path(host) / suffix)
-            # `--junitxml=/w/out.xml` style: rewrite only the value part.
+            # `key=/w/x` -- rewrite only the value part, through the same guard.
             if f"={mount}" in value:
                 head, _, tail = value.partition(f"={mount}")
                 suffix = tail[1:] if tail.startswith("/") else tail
-                return f"{head}={Path(host) / suffix}" if suffix else f"{head}={host}"
+                rewritten = self._join_mount(mount, host, suffix, whole=value)
+                return f"{head}={rewritten}" if suffix else f"{head}={host}"
+            if value == mount:
+                return str(host)
+            if value.startswith(f"{mount}/"):
+                return self._join_mount(mount, host, value[len(mount) + 1 :], whole=value)
         return value
+
+    @staticmethod
+    def _join_mount(mount: str, host: Any, suffix: str, *, whole: str) -> str:
+        """Join a mount-relative suffix onto its host directory, or refuse.
+
+        The refusals are the whole reason this is one function: a `..` would escape the workspace, and
+        an absolute suffix would discard the host directory instead of joining it.
+        """
+        if suffix.startswith("/"):
+            raise SandboxUnavailable(
+                "path_escape", f"{whole!r} has an absolute suffix; it would replace the mount base"
+            )
+        if ".." in Path(suffix).parts:
+            raise SandboxUnavailable("path_escape", f"{whole!r} escapes the workspace mount {mount!r}")
+        return str(Path(host) / suffix) if suffix else str(host)
 
     def _bind_interpreter(self, program: str) -> str:
         """Replace a bare python name with this sandbox's interpreter."""

@@ -471,8 +471,14 @@ def kill(
         )
         if resp.status_code == 200:
             body = resp.json()
-            delivered = True
-            detail = f"HTTP {body.get('result')}"
+            fired_now = body.get("runs") or []
+            via = body.get("via", "registry")
+            # A 200 from a monitor whose registry knows no runs is NOT a delivered kill: every run owns
+            # its own CancelRegistry, so the dashboard cannot reach one in another process. Treating that
+            # 200 as success stopped this code from falling through to the kill file, and `vigil kill
+            # --all` reported success while the run continued.
+            delivered = bool(fired_now) or via in ("latch", "file")
+            detail = f"HTTP {body.get('result')}" + (f" via {via}" if via else "")
         elif resp.status_code == 404:
             _fail(VigilError(f"unknown run {target}"))
         else:

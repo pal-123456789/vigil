@@ -376,7 +376,26 @@ def create_app(
         actor = _guard_kill(request, kill_intent=x_vigil_kill, bearer=authorization, home=vigil_home)
         reason = await _reason_from(request)
         fired = manager.fire_all(reason, "dashboard", actor)
-        return JSONResponse({"result": "fired", "runs": fired})
+        if fired:
+            return JSONResponse({"result": "fired", "runs": fired, "via": "registry"})
+
+        # THE REGISTRY CANNOT REACH A RUN IN ANOTHER PROCESS. Every run builds its own CancelRegistry,
+        # so `manager` here is a different object holding a different set of tokens -- it fired nothing,
+        # and the route used to answer 200 anyway, which told the CLI a kill had happened and stopped it
+        # falling back to the kill file. That file IS the cross-process channel, and it works.
+        try:
+            from vigil.monitor.channels import stop_path
+
+            latch = stop_path(vigil_home)
+            latch.parent.mkdir(parents=True, exist_ok=True)
+            latch.write_text(reason or "dashboard kill-all", encoding="utf-8")
+            latch.chmod(0o600)
+            return JSONResponse({"result": "latched", "runs": [], "via": "latch"})
+        except Exception as exc:  # noqa: BLE001 - no channel worked; say so, do not claim success
+            return JSONResponse(
+                {"result": "failed", "runs": [], "via": "none", "reason": type(exc).__name__},
+                status_code=503,
+            )
 
     return app
 

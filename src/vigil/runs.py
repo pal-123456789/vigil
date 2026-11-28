@@ -71,6 +71,53 @@ def limits_from_settings(settings: Any) -> BudgetLimits:
     )
 
 
+def _build_gateway(*, mode: str, settings: Any, budget: Budget, home: Path) -> Any:
+    """Choose the model provider for this mode.
+
+    Returns ``None`` when nothing usable is configured, which is a valid outcome: the run then
+    records a degradation and reports deterministic findings only.
+    """
+    try:
+        from vigil.llm.gateway import LLMGateway, RouteTable
+        from vigil.llm.openai_compat import build_provider
+    except Exception:  # noqa: BLE001 - the model leg is optional by design
+        return None
+
+    cassette = None
+    if mode == "replay":
+        from vigil.llm.cassettes import CassetteStore
+
+        cassette = CassetteStore(home / "cassettes", mode="replay")
+    elif mode == "live":
+        from vigil.llm.cassettes import CassetteStore
+
+        cassette = CassetteStore(home / "cassettes", mode="record")
+        # `recording` is what lets the gateway WRITE on a miss instead of raising.
+        cassette.recording = True  # type: ignore[attr-defined]
+
+    try:
+        provider, caps, cassette = build_provider(settings=settings, mode=mode, cassette=cassette)
+    except Exception:  # noqa: BLE001 - a missing key must degrade, not crash the run
+        return None
+
+    routes = RouteTable()
+    # The environment may point a purpose at another model; a prompt never can.
+    for purpose, attr in (
+        ("analyze", "model_analyze"),
+        ("critique", "model_analyze"),
+        ("diagnose", "model_analyze"),
+    ):
+        chosen = getattr(settings, attr, None)
+        if chosen:
+            routes.override(purpose, str(chosen))
+    fast = getattr(settings, "model_fast", None)
+    if fast:
+        for purpose in ("plan", "classify", "summarize", "question", "repair"):
+            routes.override(purpose, str(fast))
+
+    return LLMGateway(provider=provider, caps=caps, routes=routes, budget=budget, cassette=cassette)
+
+
 def build_run(
     *,
     settings: "Settings",
@@ -82,6 +129,7 @@ def build_run(
     policy: PolicyEngine | None = None,
     store: Any = None,
     registry_of_cancels: CancelRegistry | None = None,
+    gateway: Any = None,
 ) -> WiredRun:
     """Build a fully wired run. Deterministic when the mode asks for a fixed clock."""
     mode = getattr(trigger, "mode", "offline")
@@ -135,6 +183,19 @@ def build_run(
         from vigil.analyzers import default_analyzers
 
         deps.analyzers = default_analyzers()
+
+    # The model leg. `offline` and `replay` never touch the network, and `replay` misses LOUDLY
+    # rather than silently calling a live provider -- a keyless run must stay keyless.
+    #
+    # An explicitly supplied gateway, or one already on `deps`, WINS. Overwriting it made every
+    # caller-supplied provider silently ignored: a test with a scripted model got the offline one
+    # instead, and a live run would have been downgraded the same way.
+    if gateway is None:
+        gateway = getattr(deps, "llm", None)
+    if gateway is None:
+        gateway = _build_gateway(mode=mode, settings=settings, budget=budget, home=home)
+    if gateway is not None:
+        deps.llm = gateway
     pol = policy or PolicyEngine()
 
     ctx = build_context(

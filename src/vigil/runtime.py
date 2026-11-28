@@ -178,11 +178,20 @@ class RunContext:
         return await self._dispatcher.dispatch_many(calls, max_parallel=max_parallel)
 
     async def llm(self, req: Any) -> Any:
-        """Passthrough to the gateway, which reserves and settles the budget (C01)."""
+        """Passthrough to the gateway, which reserves and settles the budget (C01).
+
+        `deps.llm` is the GATEWAY, not a provider: the gateway is what owns routing, the budget
+        reservation and the validation, so the context must go through it rather than around it. A
+        phase that could reach a provider directly could spend money the meter never sees.
+        """
         gateway = self.deps.llm
         if gateway is None:
             raise InvariantViolation("llm", "no LLM gateway bound")
-        return await gateway.complete(req, cancel=self.cancel)
+        call = getattr(gateway, "call", None)
+        if call is None:
+            # A provider bound where a gateway belongs is a wiring mistake worth naming.
+            raise InvariantViolation("llm", f"{type(gateway).__name__} is not a gateway")
+        return await call(req, cancel=self.cancel, phase=self.state.phase)
 
     # -- budget / progress -----------------------------------------------------
     def step(self, label: str = "") -> None:

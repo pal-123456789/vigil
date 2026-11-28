@@ -1,0 +1,2 @@
+  checked 14 fixture(s) against their labels
+  every label names an added line where a rule actually fires

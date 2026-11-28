@@ -128,6 +128,16 @@ class Ambiguous(TransientError):
         self.route = route
 
 
+class SealedError(RuntimeError):
+    """The trace is sealed; appending would invalidate the seal.
+
+    ONE class, in L0, because it was two: `events.SealedError` and `trace.writer.SealedError`, both
+    `RuntimeError`, both exported, and only the second ever raised. Anything catching the first would
+    have missed the real error -- a latent trap rather than an active bug, which is the worst kind to
+    leave in an error taxonomy. It lives here because `errors` is the only module both may import.
+    """
+
+
 class PermanentError(VigilError):
     """Never retried."""
 
@@ -278,6 +288,7 @@ __all__ = [
     "RefusalError",
     "SandboxUnavailable",
     "SchemaError",
+    "SealedError",
     "StoreBusy",
     "StoreTooNew",
     "TransientError",

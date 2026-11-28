@@ -20,17 +20,13 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from vigil.errors import InvariantViolation
+from vigil.errors import InvariantViolation, SealedError
 from vigil.events import GENESIS, Event, body_of, is_ephemeral, link
 from vigil.util.canon import canon, sha256_hex
 
 if TYPE_CHECKING:
     from vigil.clock import Clock
     from vigil.security.redact import Redactor
-
-
-class SealedError(RuntimeError):
-    """The trace has been sealed; appending would invalidate the signature."""
 
 
 class TraceWriter:

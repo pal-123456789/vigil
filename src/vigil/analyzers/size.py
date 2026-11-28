@@ -63,6 +63,9 @@ class SizeAnalyzer:
                     )
                 )
             )
-        except ValidationError:
-            pass
+        except ValidationError as exc:
+            # NOT silent, for the same reason as in security.py: a validation failure here means the
+            # analyzer built a finding the model refuses, which is a bug in the ANALYZER. Swallowing it
+            # is how three rules stayed dead for the whole build while the docs advertised them.
+            _ = exc
         return AnalyzerResult(name=self.name, findings=findings, detail=detail)

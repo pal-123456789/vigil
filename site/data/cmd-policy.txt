@@ -1,0 +1,18 @@
+policy pol-0.1.0: 16 rules, first match wins, default DENY
+documented order: 16
+    1  R-MERGE            DENY
+    2  R-FORBIDDEN        DENY
+    3  R-DISCARD          ALLOW
+    4  R-DISCARD-OTHER    DENY
+    5  R-PHASE            DENY
+    6  R-TARGET           DENY
+    7  R-LLM              DENY
+    8  R-PLAN             DENY
+    9  R-REPEAT           DENY
+  9.5  R-REVIEW-EVENT     DENY
+  9.6  R-REVIEW-ONCE      DENY
+  9.7  R-REVIEW-SIZE      DENY
+   10  R-REVIEW           ALLOW
+   11  R-READ             ALLOW
+   12  R-EXEC-NOSANDBOX   DENY
+   13  R-EXEC             ALLOW

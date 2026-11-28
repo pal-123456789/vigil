@@ -1,0 +1,15 @@
+14 fixture(s): 10 labelled defect(s), 4 clean control(s)
+  fx01     fake/fx01        A-SEC-SHELL-TRUE
+  fx02     fake/fx02        A-SEC-EVAL
+  fx03     fake/fx03        A-SEC-SQL-STRING
+  fx04     fake/fx04        A-SECRET-api_key
+  fx05     fake/fx05        clean control
+  fx06     fake/fx06        A-SEC-TLS-VERIFY
+  fx07     fake/fx07        A-SECRET-aws_key
+  fx08     fake/fx08        A-SEC-PICKLE
+  fx09     fake/fx09        A-SEC-SQL-STRING
+  fx14     fake/fx14        A-SEC-EXCEPT-PASS
+  fx15     fake/fx15        A-SECRET-github_token
+  fx19     fake/fx19        clean control
+  fx20     fake/fx20        clean control
+  fx24     fake/fx24        clean control

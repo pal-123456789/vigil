@@ -1,0 +1,36 @@
+# Submission packet
+
+| requirement | result | what was verified |
+|---|---|---|
+| `README.md` | pass | 26,217 bytes; contains 'Vigil', 'make judge', 'Honest limits' |
+| `AGENT.md` | pass | 13,713 bytes; contains 'Architecture', 'Layering' |
+| `SAFETY.md` | pass | 16,435 bytes; contains 'Every guardrail', 'kill switch' |
+| `EVAL.md` | pass | 13,764 bytes; contains 'Wilson', 'ablation' |
+| `NEARMISS.md` | pass | 17,246 bytes; contains 'Near Miss' |
+| `docs/JUDGE.md` | pass | 6,860 bytes; contains 'make judge', 'VERDICT.txt' |
+| `docs/demo/TAKES.md` | pass | 4,801 bytes; contains 'verify-take', 'fallback' |
+| `LICENSE` | pass | 11,358 bytes; contains 'Apache License', 'Version 2.0' |
+| `.env.example` | pass | 781 bytes; contains 'ADAPTION_API_KEY', 'GITHUB_TOKEN', 'VIGIL_MODE' |
+| `.agentware.toml` | pass | 248 bytes; contains 'track =', 'Developer Workflow' |
+| `Makefile` | pass | 1,844 bytes; contains 'judge:', 'test:' |
+| `pyproject.toml` | pass | 3,967 bytes; contains 'name = "vigil"', '[tool.pytest.ini_options]' |
+| `fixtures/expected.json` | pass | 2,294 bytes; contains '_scoring', 'fx03', 'fx05' |
+| `evidence/VERDICT.txt` | **FAIL** | stale: the evidence names a202cf9 but HEAD is ba45a11 -- the recorded run is not this code; re-run `make judge` at HEAD |
+
+**Verdict: FAIL** -- 13/14 requirements verified.
+
+## Claims this check does not make
+
+The packet is a set of files; it is not the demo. `vigil demo verify-take` records the plan beats this build cannot satisfy, and they are listed here rather than passed over -- a check that says nothing about what it does not check is read as covering everything.
+
+- `H11` -- no bot-account concept: the forge is a fixture
+- `H2` -- no `test_run` event: the sandbox records pytest counts, not a per-side test run
+- `H3` -- no `diagnosis` event: root-cause attribution is not built
+- `H5` -- no `fix_outcome.pushed`: there is no code path that pushes, by design
+- `H6` -- no push, so a prove-then-push order cannot be shown
+- `K3` -- `cancelled.pending_not_started` is not a field; `cancelled` carries the phase only
+- `K7` -- no compensation write: nothing was written to compensate for
+- `K8` -- no `push_fix`/`submit_review` pending set at kill time in the CLI path
+- `R1` -- no `quarantine` event kind in this build
+
+PACKET INCOMPLETE: 1 problem(s)

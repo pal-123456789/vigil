@@ -1,0 +1,12 @@
+SHOT 5 - the grounding gate
+==============================================================================
+  quoting a real added line at RIGHT line 7:
+    'return connect().query("SELECT * FROM users WHERE id = ?", (user_id,))'
+
+  a quote that IS in the diff    -> KEPT    
+  an INVENTED quote              -> REJECTED (quote_not_found)
+  a line not in the diff         -> REJECTED (line_not_in_diff)
+  a file not in the diff         -> REJECTED (outside_diff)
+  no quote at all                -> REJECTED (no_evidence)
+
+==============================================================================

@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from vigil.errors import SealedError
 from vigil.util.canon import canon, sha256_hex
 
 ENVELOPE_V = 1
@@ -254,10 +255,6 @@ def check_data(kind: str, data: dict[str, Any]) -> list[str]:
     if required is None:
         return []
     return sorted(required - set(data))
-
-
-class SealedError(RuntimeError):
-    """The trace is sealed; no further events may be appended."""
 
 
 __all__ = [

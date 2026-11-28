@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from vigil.errors import SandboxUnavailable
-from vigil.sandbox.base import ExecResult, SandboxCaps, Workspace, clip_output
+from vigil.sandbox.base import OUT, RW, TREE_RO, ExecResult, SandboxCaps, Workspace, clip_output
 
 if TYPE_CHECKING:
     from vigil.cancel import CancelToken
@@ -98,9 +98,22 @@ class ProcessSandbox:
             check = getattr(cancel, "check", None)
             if callable(check):
                 check()
-        workdir = Path(cwd) if cwd is not None else (ws.patched or ws.tree_ro)
+        workdir = self._host_path(ws, cwd)
         if not workdir.is_dir():
-            raise SandboxUnavailable("no_workspace", f"{workdir} is not a directory")
+            # Say WHAT was wrong: a bare reason costs a debugging round trip every time.
+            raise SandboxUnavailable(
+                "no_workspace",
+                f"working directory {workdir} does not exist (tree_ro={ws.tree_ro}, patched={ws.patched})",
+            )
+
+        # The caller writes `python3 -m pytest ... /w` because that is what the CONTAINER provides:
+        # its own interpreter, and a workspace mounted at /w. This sandbox has neither, so both are
+        # translated -- the interpreter to the configured one, and any mount-path argument or cwd to
+        # the host directory it stands for. Without this, a run degrades with "file or directory not
+        # found: /w", which looks like a broken repository rather than a missing mount.
+        argv = [self._bind_interpreter(argv[0]), *argv[1:]] if argv else argv
+        argv = [self._bind_path(ws, arg) for arg in argv]
+        cwd = self._bind_path(ws, str(cwd)) if cwd is not None else None
 
         t0 = time.monotonic()
         proc = await asyncio.create_subprocess_exec(
@@ -144,6 +157,60 @@ class ProcessSandbox:
             caps=self.caps(),
         )
 
+    def _bind_path(self, ws: Workspace, value: str) -> str:
+        """Rewrite a container mount path inside a single argument, preserving any suffix.
+
+        Only arguments that START with a mount are rewritten, so a path that merely contains the
+        text is left alone.
+        """
+        mounts = {TREE_RO: ws.tree_ro, RW: ws.patched or ws.tree_ro, OUT: ws.out}
+        for mount, host in mounts.items():
+            if value == mount:
+                return str(host)
+            if value.startswith(f"{mount}/"):
+                suffix = value[len(mount) + 1 :]
+                return str(Path(host) / suffix)
+            # `--junitxml=/w/out.xml` style: rewrite only the value part.
+            if f"={mount}" in value:
+                head, _, tail = value.partition(f"={mount}")
+                suffix = tail[1:] if tail.startswith("/") else tail
+                return f"{head}={Path(host) / suffix}" if suffix else f"{head}={host}"
+        return value
+
+    def _bind_interpreter(self, program: str) -> str:
+        """Replace a bare python name with this sandbox's interpreter."""
+        if program in ("python3", "python"):
+            return self.python
+        return program
+
+    @staticmethod
+    def _host_path(ws: Workspace, cwd: str | Path | None) -> Path:
+        """Map a mount path the phase names onto the host directory it stands for.
+
+        A phase asks for the CONTAINER path (``/w`` or ``/rw``) because that is what the Docker
+        sandbox mounts. This sandbox has no mounts, so the names must be translated -- otherwise
+        ``Path("/w")`` does not exist on the host and every run degrades for the wrong reason.
+        """
+        if cwd is None:
+            return Path(ws.patched or ws.tree_ro)
+        text = str(cwd)
+        if text in (TREE_RO, "/w", "/w/", "."):
+            return Path(ws.tree_ro)
+        if text in (RW, "/rw", "/rw/"):
+            return Path(ws.patched or ws.tree_ro)
+        if text in (OUT, "/out", "/out/"):
+            return Path(ws.out)
+        candidate = Path(text)
+        # An absolute path that does not exist here but whose basename matches a mount is a mount
+        # path in disguise; a real host path is used as given.
+        if candidate.is_absolute() and not candidate.exists():
+            for mount in (TREE_RO, RW, OUT):
+                if text.startswith(mount):
+                    suffix = text[len(mount) :].lstrip("/")
+                    base = {TREE_RO: ws.tree_ro, RW: ws.patched or ws.tree_ro, OUT: ws.out}[mount]
+                    return Path(base) / suffix if suffix else Path(base)
+        return candidate
+
     @staticmethod
     async def _kill(proc: Any) -> None:
         """Kill the process group, then the process, then give up quietly."""
@@ -160,6 +227,21 @@ class ProcessSandbox:
             await asyncio.wait_for(proc.wait(), timeout=5)
         except (TimeoutError, ProcessLookupError):
             pass
+
+    async def read_file(self, ws: Workspace, path: str | Path) -> str | None:
+        """Read a file the run produced, by its mount path.
+
+        The verify phase asks for the junit report by the path it told the runner to write, so the
+        translation is the same as for argv. Without this, a run reports an exit code but no
+        individual cases -- which is the difference between "the suite failed" and "these two tests
+        failed".
+        """
+        target = Path(self._bind_path(ws, str(path)))
+        try:
+            # Off the event loop: reading a file is blocking, and this runs inside a phase.
+            return await asyncio.to_thread(target.read_text, encoding="utf-8", errors="replace")
+        except OSError:
+            return None
 
     async def kill_all(self, reason: str = "kill") -> list[Any]:
         """No long-lived children to reap here; the per-exec kill already handled it."""

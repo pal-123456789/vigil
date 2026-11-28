@@ -16,4 +16,4 @@ tests/trigger/test_webhook.py::test_the_http_app_refuses_a_bad_signature
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-853 passed, 2 skipped, 6 deselected, 1 warning in 13.99s
+853 passed, 2 skipped, 6 deselected, 1 warning in 16.35s

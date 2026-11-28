@@ -785,11 +785,14 @@ $ </code></pre>
   </p>
   <ol class="observations">
     <li>
-      <strong>An append after the seal is not caught by <code>audit verify</code>.</strong>
-      Append a fabricated event with a recomputed link and <code>vigil audit verify</code> prints
-      <code>OK … events 58</code>. The seal records <code>n_events: 56</code> and a head hash, and
-      nothing re-checks those two fields. Measured, not inferred: the fourth button above performs
-      exactly this and the seal panel shows the mismatch.
+      <strong>An append after the seal used to go unnoticed. It does not any more.</strong>
+      <code>sealed: true</code> once meant only that a seal line existed — the writer recorded
+      <code>n_events</code> and a head hash and nothing re-checked them, so a fabricated event with a
+      recomputed link verified exactly like a genuine trace. That is fixed: the same input now prints
+      <code>BROKEN</code>, names <code>event after the seal</code>, and exits 1. The fourth button above
+      performs it, so you can watch the verdict change. The finding is kept here rather than deleted,
+      because a page that silently drops a bug it once advertised is harder to trust than one that shows
+      the fix.
     </li>
     <li>
       <strong>Every model finding records <code>grounded: false</code>.</strong>

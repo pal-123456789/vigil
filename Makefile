@@ -30,6 +30,9 @@ test-all: ## everything except live/stranger
 
 .PHONY: docs-check
 docs-check: ## verify the numbers in the docs match the code (never writes)
+
+claims-check:
+	uv run --quiet python scripts/check_site_claims.py
 	uv run python scripts/docs_check.py
 
 .PHONY: docs-fix
@@ -37,7 +40,7 @@ docs-fix: ## update the generated numbers in the docs
 	uv run python scripts/docs_check.py --fix
 
 .PHONY: gate
-gate: lint type test fixtures-check docs-check ## everything CI runs (no Docker needed)
+gate: lint type test fixtures-check docs-check claims-check ## everything CI runs (no Docker needed)
 
 .PHONY: sandbox-image
 sandbox-image: ## build the hardened sandbox image

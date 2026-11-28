@@ -132,12 +132,20 @@ class ProcessSandbox:
             raise SandboxUnavailable("program_missing", f"{argv[0]}: {exc}") from exc
         timed_out = False
         killed = False
+        collector = _OutputCollector(proc, max_output)
+        collector.start()
         try:
-            out_b, err_b, dropped = await asyncio.wait_for(_read_bounded(proc, max_output), timeout=timeout_s)
+            out_b, err_b, dropped = await asyncio.wait_for(
+                self._wait_then_collect(proc, collector), timeout=timeout_s
+            )
         except TimeoutError:
             timed_out = True
             await self._kill(proc)
-            out_b, err_b, dropped = b"", b"", False
+            # KEEP what the child printed before it was killed. A timeout's traceback is the most
+            # useful output there is, and the previous version discarded it while reporting
+            # `truncated: False`.
+            out_b, err_b, dropped = await collector.stop()
+            dropped = True
         except asyncio.CancelledError:
             killed = True
             await self._kill(proc)
@@ -243,6 +251,12 @@ class ProcessSandbox:
         return candidate
 
     @staticmethod
+    async def _wait_then_collect(proc: Any, collector: "_OutputCollector") -> tuple[bytes, bytes, bool]:
+        """Wait for the process to exit, then read whatever the collector gathered."""
+        await proc.wait()
+        return await collector.finish()
+
+    @staticmethod
     async def _kill(proc: Any) -> None:
         """Kill the process group AND every descendant, then give up quietly.
 
@@ -341,36 +355,67 @@ def _descendants(root_pid: int) -> list[int]:
     return out
 
 
-async def _read_bounded(proc: Any, cap: int) -> tuple[bytes, bytes, bool]:
-    """Drain both pipes while keeping at most `cap` bytes of each.
+class _OutputCollector:
+    """Drains both pipes in the background, keeping a bounded TAIL of each.
 
-    `proc.communicate()` buffers all of it first, so a `cap` applied afterwards bounds what is
-    REPORTED and not what is allocated: a child printing in a loop could exhaust the agent's memory.
-    This reads in chunks and keeps the TAIL, dropping the oldest bytes as it goes -- a failure's
-    useful line is the last one, so the tail is what a diagnosis needs.
+    `proc.communicate()` buffers everything before a cap is applied, so a cap applied afterwards
+    bounded what was REPORTED and not what was allocated: a child printing in a loop cost the parent
+    111 MB. This reads in chunks and keeps the newest bytes.
+
+    It is a task rather than a single call so that a TIMEOUT can still read what was collected. The
+    previous version returned empty strings on timeout, discarding a failing child's traceback -- the
+    one thing a diagnosis needs -- and then reported `truncated: False` while doing it.
     """
 
-    dropped = False
+    def __init__(self, proc: Any, cap: int) -> None:
+        self.cap = cap
+        self.dropped = False
+        self._out = bytearray()
+        self._err = bytearray()
+        self._task: asyncio.Task[None] | None = None
+        self._proc = proc
 
-    async def drain(stream: Any) -> bytes:
-        nonlocal dropped
-        kept = bytearray()
+    async def _drain(self, stream: Any, into: bytearray) -> None:
         if stream is None:
-            return bytes(kept)
+            return
         while True:
             chunk = await stream.read(65_536)
             if not chunk:
                 break
-            kept.extend(chunk)
-            if len(kept) > cap:
-                # Keep the most recent bytes only, and remember that some were discarded.
-                del kept[: len(kept) - cap]
-                dropped = True
-        return bytes(kept)
+            into.extend(chunk)
+            if len(into) > self.cap:
+                del into[: len(into) - self.cap]
+                self.dropped = True
 
-    out, err = await asyncio.gather(drain(proc.stdout), drain(proc.stderr))
-    await proc.wait()
-    return out, err, dropped
+    async def _run(self) -> None:
+        await asyncio.gather(
+            self._drain(self._proc.stdout, self._out),
+            self._drain(self._proc.stderr, self._err),
+        )
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run())
+
+    async def finish(self) -> tuple[bytes, bytes, bool]:
+        """Wait for both pipes to close, then return what was read."""
+        if self._task is not None:
+            await self._task
+        return bytes(self._out), bytes(self._err), self.dropped
+
+    async def stop(self) -> tuple[bytes, bytes, bool]:
+        """Give up waiting and return what was collected so far.
+
+        Called on a timeout, AFTER the process group has been killed, so this cannot block for long.
+        Whatever the child managed to print is kept: partial evidence beats none.
+        """
+        if self._task is not None and not self._task.done():
+            # The kill closed the pipes, so a brief wait lets the drain finish; if it does not, the
+            # bytes already collected are still returned.
+            try:
+                await asyncio.wait_for(asyncio.shield(self._task), timeout=2)
+            except (TimeoutError, asyncio.CancelledError):
+                self._task.cancel()
+        return bytes(self._out), bytes(self._err), self.dropped
 
 
 def docker_available() -> bool:

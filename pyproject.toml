@@ -87,6 +87,13 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PLR2004"]
+# W293 and RUF059 are noise in tests here, and fixing them would damage the tests:
+#  * a blank line INSIDE a unified-diff fixture is the test data -- stripping its leading space
+#    changes the diff being parsed;
+#  * a test that asserts one element of a tuple legitimately ignores the others.
+"tests/verify/**" = ["S", "PLR2004", "W293", "RUF059"]
+"tests/policy/**" = ["S", "PLR2004", "W293", "RUF059"]
+"tests/monitor/**" = ["S", "PLR2004", "W293", "RUF059"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -243,10 +243,14 @@ class RunContext:
             now_ms=int(getattr(self, "_now_ms", 0)),
             plan_tools=plan_tools,
             # Counted from the run's own counters, so the rule reads typed state (I9) rather than a
-            # forge call at decision time. The key is the TOOL NAME, because that is what the
-            # dispatcher increments -- reading "reviews_submitted" meant this was always 0 and
-            # R-REVIEW-ONCE could never fire, so a run could put two reviews on one head.
-            reviews_on_head=int(dict(self.state.counters).get("stage_review", 0)),
+            # forge call at decision time. The keys are TOOL NAMES, because that is what the
+            # dispatcher increments.
+            #
+            # It must be the count of SUBMITTED reviews: counting staged ones denied the submit of
+            # the review the run had just staged. The staging guard is separate, so a run may stage
+            # once and submit once -- and not twice.
+            reviews_on_head=int(dict(self.state.counters).get("submit_review", 0)),
+            staged_reviews=int(dict(self.state.counters).get("stage_review", 0)),
             max_comments=int(getattr(self, "max_comments", 0) or 25),
         )
 

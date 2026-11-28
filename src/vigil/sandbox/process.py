@@ -228,9 +228,22 @@ class ProcessSandbox:
 
     @staticmethod
     async def _kill(proc: Any) -> None:
-        """Kill the process group, then the process, then give up quietly."""
+        """Kill the process group AND every descendant, then give up quietly.
+
+        Killing the process group is not enough: a child that calls `setsid()` starts a new session and
+        leaves the group, so a test process could keep running after the sandbox returned -- measured,
+        with `kill_all()` reporting nothing to do. Descendants are found by walking `/proc`, which is
+        the only way to reach a re-parented process from here.
+        """
         import signal
 
+        # Descendants FIRST, while the parent can still tell us who they are. A re-parented process is
+        # adopted by init and cannot be found from the child afterwards.
+        for pid in _descendants(proc.pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
         try:
             os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
         except (ProcessLookupError, PermissionError, OSError):
@@ -259,11 +272,57 @@ class ProcessSandbox:
             return None
 
     async def kill_all(self, reason: str = "kill") -> list[Any]:
-        """No long-lived children to reap here; the per-exec kill already handled it."""
-        return []
+        """Reap anything still running. Returns what was signalled, so a caller can record it.
+
+        This used to return an empty list claiming the per-exec kill had handled everything -- which
+        was untrue for a process that had escaped its group.
+        """
+        import signal
+
+        killed: list[dict[str, Any]] = []
+        for pid in _descendants(os.getpid()):
+            try:
+                os.kill(pid, signal.SIGKILL)
+                killed.append({"pid": pid, "reason": reason})
+            except (ProcessLookupError, PermissionError, OSError):
+                continue
+        return killed
 
     async def close(self) -> None:
         self._closed = True
+
+
+def _descendants(root_pid: int) -> list[int]:
+    """Every live descendant of ``root_pid``, deepest first.
+
+    `/proc/<pid>/stat` field 4 is the parent pid. A test that calls `setsid()` leaves the process
+    group but not the parent chain, so this is how a re-parented child is still reachable.
+    """
+    children: dict[int, list[int]] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat", "rb") as handle:  # noqa: PTH123 - /proc is not a path
+                fields = handle.read().decode("utf-8", "replace").rsplit(")", 1)[-1].split()
+            parent = int(fields[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(parent, []).append(int(entry))
+
+    out: list[int] = []
+
+    def walk(pid: int) -> None:
+        for child in children.get(pid, []):
+            walk(child)
+            out.append(child)
+
+    walk(root_pid)
+    return out
 
 
 async def _read_bounded(proc: Any, cap: int) -> tuple[bytes, bytes, bool]:

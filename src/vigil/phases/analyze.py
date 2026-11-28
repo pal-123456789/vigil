@@ -14,6 +14,7 @@ The ORDER is the design, and it is worth stating plainly:
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 from vigil.models import Finding
@@ -85,15 +86,22 @@ def _category(value: Any) -> str:
     if not ALLOWED_CATEGORIES or text in ALLOWED_CATEGORIES:
         return text
     # A path-like label ("security/sql-injection") is judged on its parts, most specific last.
-    for part in reversed([p for p in text.replace("-", "/").split("/") if p]):
-        if part in ALLOWED_CATEGORIES:
-            return part
+    # A WHOLE-TOKEN match, not a substring: `"test" in "latest-changes"` is True, so `latest-changes`
+    # was silently rewritten to `tests`. Tokens are split on the separators these labels use.
+    tokens = [t for t in re.split(r"[/_\-.\s]+", text) if t]
+    for token in reversed(tokens):
+        if token in ALLOWED_CATEGORIES:
+            return token
+    for token in reversed(tokens):
         for needle, mapped in CATEGORY_HINTS:
-            if needle in part and mapped in ALLOWED_CATEGORIES:
+            if needle == token and mapped in ALLOWED_CATEGORIES:
                 return mapped
-    for needle, mapped in CATEGORY_HINTS:
-        if needle in text and mapped in ALLOWED_CATEGORIES:
-            return mapped
+    # A last, deliberately conservative pass: only a hint that is a PREFIX of a token, which covers
+    # "perf/regression" -> performance and "secur" style stems without matching infixes.
+    for token in reversed(tokens):
+        for needle, mapped in CATEGORY_HINTS:
+            if token.startswith(needle) and mapped in ALLOWED_CATEGORIES:
+                return mapped
     return "correctness"
 
 
@@ -305,14 +313,22 @@ class AnalyzePhase(BasePhase):
     ) -> tuple[list[Finding], list[tuple[str, str]]]:
         """Turn the model's JSON into Finding models.
 
-        Returns the findings AND the items that could not be converted, with a reason. Dropping them
-        silently would make "3 proposed, 3 grounded" out of "3 proposed, 1 understood".
+        Returns the findings AND the items that did not become a Finding, with a reason: malformed
+        items AND everything past `MAX_MODEL_FINDINGS`. Dropping either silently would make
+        "3 proposed, 3 grounded" out of "3 proposed, 1 understood".
         """
         from vigil.util.ids import finding_id, fingerprint
 
         out: list[Finding] = []
         dropped: list[tuple[str, str]] = []
-        for item in list(payload.get("findings") or [])[:MAX_MODEL_FINDINGS]:
+        items = list(payload.get("findings") or [])
+        # Everything past the cap is REPORTED, not silently discarded. Truncating the review is
+        # deliberate; losing the accounting is not, because the grounding rate a judge reads is
+        # computed from these numbers.
+        for extra in items[MAX_MODEL_FINDINGS:]:
+            title = str(extra.get("title", ""))[:80] if isinstance(extra, dict) else str(extra)[:80]
+            dropped.append(("over_cap", title))
+        for item in items[:MAX_MODEL_FINDINGS]:
             if not isinstance(item, dict):
                 dropped.append(("not_an_object", str(item)[:80]))
                 continue

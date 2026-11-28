@@ -250,10 +250,21 @@ def _review_only_comment(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
 
 
 def _review_on_head_already(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
-    """Row 29: one review per head revision, per run."""
-    if spec.name not in ("stage_review", "submit_review"):
-        return False
-    return int(getattr(ctx, "reviews_on_head", 0) or 0) >= 1
+    """Row 29: one review per head revision, per run.
+
+    The two tools have different limits, and conflating them is a bug I made and then measured: a run
+    stages one review and then submits it, so counting STAGED reviews here denied the submit of the
+    review the run had just staged.
+
+    * `submit_review` -- denied once a review has been SUBMITTED.
+    * `stage_review`  -- denied once one has been STAGED (staging twice would make two pending
+      reviews).
+    """
+    if spec.name == "submit_review":
+        return int(getattr(ctx, "reviews_on_head", 0) or 0) >= 1
+    if spec.name == "stage_review":
+        return int(getattr(ctx, "staged_reviews", 0) or 0) >= 1
+    return False
 
 
 def _review_too_large(spec: Any, call: Any, ctx: Any, args: Any) -> bool:

@@ -730,6 +730,9 @@ class PolicyContext(BaseModel):
     #: decision never depends on a forge call.
     reviews_on_head: int = 0
 
+    #: How many reviews this run has STAGED. Separate from `reviews_on_head`, which counts those
+    #: already submitted: conflating them denied the submit of the review the run had just staged.
+    staged_reviews: int = 0
     #: The review comment cap. Row 30 (R-REVIEW-SIZE) denies a review larger than this rather
     #: than truncating it: a silently truncated review is not the review the agent wrote.
     max_comments: int = 25

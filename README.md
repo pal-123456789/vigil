@@ -17,6 +17,22 @@ and replay byte for byte.
 
 ---
 
+## ⚡ One command, one verdict
+
+```bash
+make judge
+```
+
+Nineteen checks, no API key, no Docker required: a review runs end to end, its trace is verified and
+then deliberately tampered with, the grounding gate is shown keeping a real finding and rejecting an
+invented one, the agent is scored against a labelled corpus with a clean control, all 20 organizers'
+traps are screened, a running review is stopped with the `STOP` latch, the dashboard is probed and its
+refusals checked, and two runs are diffed for byte-identical determinism. Every check's raw output is
+written to [`evidence/`](evidence/README.md), which explains what each one proves **and where its limit
+is**.
+
+It exits 0 only if all nineteen pass.
+
 ## ⚡ Quickstart (15 minutes)
 
 **No API key is required.** The default path is offline, deterministic and free.

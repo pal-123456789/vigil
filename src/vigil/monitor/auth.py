@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import secrets
 from pathlib import Path
+from urllib.parse import urlsplit
 
 #: A LAN or loopback host, optionally with a port.
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
@@ -38,17 +39,31 @@ def ensure_token(home: Path | None = None) -> str:
         return path.read_text(encoding="utf-8").strip()
     path.parent.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
-    path.write_text(token, encoding="utf-8")
-    path.chmod(0o600)
+    # CREATE it as 0600, not write-then-chmod. `write_text` creates the file at the process umask
+    # (usually 0644), so for a moment between the write and the chmod any local user could read the
+    # kill token. O_EXCL also makes two racing creators safe: the loser reads the winner's token.
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return path.read_text(encoding="utf-8").strip()
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(token)
     return token
 
 
 def read_token(home: Path | None = None) -> str | None:
-    """The token, or None when there is none. Never creates one on a read path."""
+    """The token, or None when there is none. Never creates one on a read path.
+
+    A token file that anyone else could read is treated as absent: it no longer proves who is calling,
+    so it must not authorise a kill. (``ensure_token`` is the loud path that raises instead.)
+    """
     path = token_path(home)
-    if not path.exists():
+    try:
+        if not path.exists() or (path.stat().st_mode & 0o077):
+            return None
+        return path.read_text(encoding="utf-8").strip() or None
+    except OSError:
         return None
-    return path.read_text(encoding="utf-8").strip() or None
 
 
 def host_of(value: str) -> str:
@@ -76,15 +91,40 @@ def is_loopback(host_header: str, remote: str | None = None) -> bool:
     return host_of(host_header) in LOOPBACK_HOSTS
 
 
+_DEFAULT_PORT = {"http": 80, "https": 443}
+
+
 def same_origin(origin: str | None, host_header: str) -> bool:
-    """True when there is no Origin, or the Origin matches the Host.
+    """True when there is no Origin, or the Origin is exactly the dashboard's own scheme://host:port.
 
     A browser always sends Origin on a cross-site POST, so this is what stops a page the user is
-    merely *visiting* from killing their run.
+    merely *visiting* from killing their run. The PORT is part of an origin: comparing hosts alone let
+    any other web app on this machine (a dev server on :3000, a page on :9999) pass as the dashboard.
+    Anything that does not parse as a plain ``scheme://host[:port]`` is refused, never guessed at.
     """
     if not origin:
         return True
-    return host_of(origin.replace("http://", "").replace("https://", "")) == host_of(host_header)
+    try:
+        o = urlsplit(origin.strip())
+        oport = o.port
+        hostname = o.hostname
+    except ValueError:  # an out-of-range port, an unbalanced bracket
+        return False
+    if o.scheme not in _DEFAULT_PORT or not hostname:
+        return False  # "null", "file://", "javascript:" ...
+    if o.username is not None or o.password is not None or o.path not in ("", "/") or o.query or o.fragment:
+        return False  # an Origin is scheme://host[:port] and nothing else
+    origin_port = oport if oport is not None else _DEFAULT_PORT[o.scheme]
+    try:
+        h = urlsplit("//" + (host_header or "").strip())
+        hport = h.port
+        hhost = h.hostname
+    except ValueError:
+        return False
+    if not hhost:
+        return False
+    host_port = hport if hport is not None else _DEFAULT_PORT[o.scheme]
+    return (hostname, origin_port) == (hhost, host_port)
 
 
 def bearer_ok(header: str | None, expected: str | None) -> bool:

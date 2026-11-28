@@ -150,6 +150,10 @@ def _guard_read(request: Request) -> None:
     """Reading is allowed from this machine only."""
     host = request.headers.get("host", "")
     remote = request.client.host if request.client else None
+    if remote is None:
+        # No peer address (a unix socket, a proxy that hides it). The Host header is client-supplied
+        # and proves nothing about where a request came from, so "unknown" is refused, not trusted.
+        raise HTTPException(status_code=403, detail="peer address unknown")
     if not is_loopback(host, remote):
         raise HTTPException(status_code=403, detail="loopback only")
     if not same_origin(request.headers.get("origin"), host):

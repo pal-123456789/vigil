@@ -279,3 +279,101 @@ in isolation with hand-made context. Only the integration run — the real dispa
 the real forge — could show that the *sequence* was now impossible. Unit tests prove a rule does what
 it says; they cannot prove the sequence still completes.
 
+---
+
+## 12. Two of my own regression tests could not fail
+
+**What happened.** I fixed a real defect, wrote a test for it, watched it pass, and committed. Then a
+separate agent measured the same code with a *different* input and got **17 seconds** where my test
+asserted "must not take seconds".
+
+My test:
+
+```python
+assert quote_appears("a" * 400, "b" * 200_000) is False
+assert time.perf_counter() - t0 < 2.0
+```
+
+`"a"` and `"b"` share no characters, so `difflib`'s `find_longest_match` returns immediately without
+ever entering its search. The test asserted a timing property about a case that was never slow. The
+shape that costs is **characters shared but the quote not contained** — a paraphrase, or a quote from
+an edited line:
+
+```
+haystack   4 KB ->  0.12 s
+haystack 120 KB ->  4.23 s
+haystack 500 KB -> 16.98 s
+```
+
+And this runs inline in `AnalyzePhase`, on the event loop that also runs the heartbeat and checks the
+kill switch. A slow enough verifier is a **slow kill switch** — which is exactly what the commit whose
+message claimed to have fixed it had said.
+
+**The second one.** Tests for the tailer used a replacement with a *different* run id, so it exercised
+the branch where the "forget" logic is a no-op — and proved nothing about the branch that matters,
+where the same run is rewritten and the logic is harmful. A second adversarial pass found that branch
+republishing a whole run: `[0,1,2,3,0,1]`.
+
+**The lesson, and it is the most useful one in this document.** A test that passes proves nothing on
+its own. What matters is whether it *can* fail, and the cheapest way to know is to revert the fix and
+watch the test go red. I did that for the replacement test:
+
+```
+with the bound lifted in memory, a 120 KB haystack takes 4.06 s
+```
+
+Only then was the test evidence. I had written "verified" next to a test that reported safety it never
+checked, which is worse than having no test at all — no test leaves you looking, and a green tick does
+not.
+
+---
+
+## 13. The same translation existed twice and only one copy was guarded
+
+**What happened.** The process sandbox rewrites a container path (`/w/x`) into a host directory, because
+it has no mounts. There were two forms and two code paths:
+
+* `/w/x` — had a `..` check;
+* `--junitxml=/w/x` — had **no check at all**.
+
+And `Path(host) / suffix` silently discards the host directory when the suffix is absolute. So
+`--junitxml=/w//tmp/x` needed no dots and wrote to the real `/tmp`:
+
+```
+--junitxml=/w//tmp/escaped.txt   -> /tmp/escaped.txt
+the file exists on the HOST: True
+```
+
+**The fix is not the missing check.** It is that both forms now go through *one* checked join. The
+reason this was reachable is that the same security decision existed in two places and only one was
+guarded — so the durable fix is to have one place.
+
+**The lesson.** When a guard is duplicated, the copies drift and the difference is invisible, because
+each one looks correct where it sits. Grep for the shape of a check and ask whether every copy has it.
+I found this by asking a fresh agent to attack the *fixes* rather than the original code, which is
+where the duplication was hiding.
+
+---
+
+## 14. A timeout threw away the only output worth keeping
+
+**What happened.** On a timeout the sandbox returned empty strings:
+
+```
+timed_out=True  truncated=False  stdout=''  stderr=''
+the child had printed "AssertionError: 1 != 2 ..."
+```
+
+A timeout's traceback is the most useful output there is — it is what a failing-test diagnosis is built
+on — and the code discarded it while reporting that nothing had been dropped. `truncated: False` was
+not a rounding error; it was the opposite of the truth.
+
+**The cause was structural.** The output reader was a single `await` that either finished or was
+cancelled. Once cancelled there was nothing to ask, so the partial output was unreachable even in
+principle. A collector task that can be *interrogated* is what makes the partial output available.
+
+**The lesson.** "Discarded" and "reported as discarded" are separate decisions, and the second one is
+the one a caller acts on. When a value is derived from a limit, moving where the limit is enforced has
+to move the derivation with it — this is the third time in this project that a cap's *reporting*
+lagged its *enforcement*, and each time the code looked right in isolation.
+

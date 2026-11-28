@@ -66,6 +66,11 @@ class Dispatcher:
         chaos: Any = None,
         comp_token: Any = None,
     ) -> None:
+        # A single lock for every state-changing call. The review guards read the run's
+        # counters, and the counter is incremented only AFTER the handler runs, so two
+        # concurrent submits both saw zero and both reached the forge. Serialising writes fixes
+        # the read-then-act window at its source rather than trying to make every guard atomic.
+        self._write_lock: Any = None
         self.ctx = ctx
         self.registry = registry
         self.policy = policy
@@ -126,6 +131,21 @@ class Dispatcher:
 
     # -- the one entry point ---------------------------------------------------
     async def dispatch(self, call: ProposedCall, *, compensation: bool = False) -> ToolResult:
+        """Dispatch one call, serialising the state-changing ones.
+
+        A WRITE is held under a lock, because its guards read the run's counters and the counter is
+        incremented only after the handler returns. Two concurrent `submit_review` calls therefore
+        both observed zero and both reached the forge -- two reviews on one head. Serialising at the
+        source fixes the read-then-act window once, rather than trying to make every guard atomic.
+
+        A READ takes the fast path and stays concurrent: it changes nothing, so it cannot race.
+        """
+        if not self._is_write(call):
+            return await self._dispatch_locked(call, compensation=compensation)
+        async with self._lock():
+            return await self._dispatch_locked(call, compensation=compensation)
+
+    async def _dispatch_locked(self, call: ProposedCall, *, compensation: bool = False) -> ToolResult:
         t0 = time.monotonic_ns()
         # 1. budget, counted at proposal (compensation calls are exempt)
         if not compensation:
@@ -266,14 +286,71 @@ class Dispatcher:
                 self._result(call, "error", None, reason="internal")
 
     # -- fan-out ---------------------------------------------------------------
+    def _lock(self) -> Any:
+        """The write lock, created on first use so it binds to the RUNNING loop.
+
+        `asyncio.Lock()` built in `__init__` would bind to whatever loop happened to be current, which
+        may not be the one the dispatcher later runs on. Lazy construction avoids that, and it is also
+        why this module does not import `asyncio` at the top.
+        """
+        import asyncio
+
+        if self._write_lock is None:
+            self._write_lock = asyncio.Lock()
+        return self._write_lock
+
+    def _is_write(self, call: Any) -> bool:
+        """True when this call would change something outside the process.
+
+        Capability is the test, not the tool's name: a READ is safe to run concurrently, and anything
+        else is not, whatever it is called.
+        """
+        spec = None
+        resolver = getattr(self, "_spec_for", None)
+        if callable(resolver):
+            spec = resolver(call)
+        if spec is None:
+            registry = getattr(self, "registry", None)
+            getter = getattr(registry, "get", None)
+            if callable(getter):
+                spec = getter(str(getattr(call, "tool", "")))
+        if spec is None:
+            # An unknown tool is refused elsewhere; treat it as a write so it cannot slip past here.
+            return True
+        # `registry.get` returns a ToolEntry, not a spec, so the capability is one level in. Reading it
+        # off the entry returned "" and classified EVERY tool -- including `get_pr` -- as a write, which
+        # made `dispatch_many` refuse a batch of reads.
+        capability = getattr(spec, "capability", None)
+        if capability is None:
+            capability = getattr(getattr(spec, "spec", None), "capability", "")
+        return str(capability) != "READ"
+
     async def dispatch_many(
         self, calls: list[ProposedCall], *, max_parallel: int | None = None
     ) -> list[ToolResult]:
-        """Run read-only calls concurrently; results keep the input order."""
+        """Run read-only calls concurrently; results keep the input order.
+
+        ENFORCED, not just documented. It previously ran whatever it was given, and since the review
+        guards read a counter that is incremented only AFTER a handler runs, two concurrent
+        `submit_review` calls both saw zero and both reached the forge -- two reviews on one head. A
+        state-changing call is now refused here rather than being serialised silently, because a
+        caller that expects concurrency should be told it cannot have it for a write.
+        """
         import asyncio
 
         if not calls:
             return []
+        # A WRITE may not be dispatched concurrently. Refused rather than serialised, so the caller
+        # finds out: the idempotency key makes a retry safe, but a second write in flight in the SAME
+        # run is a different defect, and silently queueing it would hide that.
+        writers = [c for c in calls if self._is_write(c)]
+        if writers:
+            names = ", ".join(sorted({str(getattr(c, "tool", "?")) for c in writers}))
+            raise InvariantViolation(
+                "I10",
+                f"dispatch_many may only run reads concurrently; it was given a write ({names}). "
+                "Dispatch it on its own, so the counter it guards on is settled before the next write.",
+            )
         # `settings.max_parallel` is Any by construction and a mistaken None would reach max()
         # and then Semaphore(). Coerce once, with a usable default.
         raw = max_parallel if max_parallel is not None else getattr(self.ctx.settings, "max_parallel", 4)

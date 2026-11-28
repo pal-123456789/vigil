@@ -287,6 +287,39 @@ class DockerSandbox:
             raise Cancelled("sandbox exec cancelled", "cli")
         return result
 
+    async def read_file(self, ws: Workspace, path: str | Path) -> str | None:
+        """Read a file the container wrote, by its container path.
+
+        The verify phase asks for the junit report by the path it told the runner to write, so the
+        path is used as given -- it is inside the box. Without this method the report was never read
+        and every container run recorded `cases: 0`: a green suite with no evidence of what ran.
+        """
+        if self._closed or not self._started:
+            return None
+        exe = shutil.which("docker")
+        if not exe:
+            return None
+        proc = await asyncio.create_subprocess_exec(
+            exe,
+            "exec",
+            self.name,
+            "cat",
+            str(path),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
+        except TimeoutError:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            return None
+        if proc.returncode != 0 or not out:
+            return None
+        return out.decode("utf-8", "replace")
+
     # -- killing ---------------------------------------------------------------
     async def _kill_container(self) -> None:
         """Tier 3: `docker rm -f`. ~0.8 s, so it is the last resort rather than the first."""

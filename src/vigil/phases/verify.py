@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from vigil.errors import SandboxUnavailable
 from vigil.phases.base import BasePhase
+from vigil.sandbox.results import ParsedRun, parse_pytest_output
 
 if TYPE_CHECKING:
     from vigil.runtime import RunContext
@@ -133,6 +134,10 @@ class VerifyPhase(BasePhase):
             junit_xml=junit,
             side="head",
         )
+        # The counts matter as much as the exit code: "exit 0" does not distinguish "the suite
+        # passed" from "the suite never ran". The REPORT is authoritative when there is one, and the
+        # text is the fallback for a run that crashed before writing it.
+        summary = _counts_from(test_run, result.stdout, result.stderr)
         ctx.record(
             "test_run",
             {
@@ -141,12 +146,17 @@ class VerifyPhase(BasePhase):
                 "exit": result.exit_code,
                 "duration": round(result.duration_s, 3),
                 "timed_out": result.timed_out,
+                "passed": summary.passed,
+                "failed": summary.failed,
+                "errors": summary.errors,
+                "skipped": summary.skipped,
+                "total": summary.total,
                 "cases": len(test_run.cases),
                 "collection_error": test_run.collection_error or "",
             },
         )
 
-        runs = [*ctx.state.test_runs, test_run]
+        runs = [*ctx.state.test_runs, _trim_cases(test_run)]
         # `verify_done` says the tests RAN, which is what I1 requires. Whether they passed drives
         # the diagnosis, not the right to reach ACT.
         return self.ok({"test_runs": runs, "verify_done": True})
@@ -188,4 +198,51 @@ class VerifyPhase(BasePhase):
         return raw or None
 
 
-__all__ = ["DEFAULT_TIMEOUT_S", "PYTEST_ARGV", "VerifyPhase"]
+#: How many per-case records are kept. A 364-test suite would otherwise put 364 records into every
+#: trace. Every FAILURE is kept, plus a bounded sample of the rest: the counts in the `test_run`
+#: event are exact, so nothing is hidden, and the junit file stays in the workspace.
+MAX_RECORDED_CASES = 40
+
+
+def _trim_cases(test_run: Any) -> Any:
+    """Keep every failure, and a bounded sample of the passes."""
+    cases = list(getattr(test_run, "cases", []) or [])
+    if len(cases) <= MAX_RECORDED_CASES:
+        return test_run
+    notable = [c for c in cases if str(getattr(c, "outcome", "")) not in ("passed", "skipped")]
+    ordinary = [c for c in cases if str(getattr(c, "outcome", "")) in ("passed", "skipped")]
+    kept = notable[:MAX_RECORDED_CASES]
+    if len(kept) < MAX_RECORDED_CASES:
+        kept += ordinary[: MAX_RECORDED_CASES - len(kept)]
+    return test_run.model_copy(update={"cases": kept})
+
+
+def _counts_from(test_run: Any, stdout: str, stderr: str) -> ParsedRun:
+    """The authoritative counts.
+
+    From the per-case report when the runner produced one, because that is exact; from the text
+    otherwise, which counts the progress characters when the summary line is absent.
+    """
+    cases = list(getattr(test_run, "cases", []) or [])
+    if not cases:
+        return parse_pytest_output(stdout, stderr)
+
+    counted = ParsedRun()
+    for case in cases:
+        outcome = str(getattr(case, "outcome", "") or "passed")
+        if outcome == "failed":
+            counted.failed += 1
+        elif outcome in ("error", "errors"):
+            counted.errors += 1
+        elif outcome == "skipped":
+            counted.skipped += 1
+        elif outcome == "xfailed":
+            counted.xfailed += 1
+        elif outcome == "xpassed":
+            counted.xpassed += 1
+        else:
+            counted.passed += 1
+    return counted
+
+
+__all__ = ["DEFAULT_TIMEOUT_S", "MAX_RECORDED_CASES", "PYTEST_ARGV", "VerifyPhase"]

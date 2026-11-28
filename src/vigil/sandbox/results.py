@@ -90,7 +90,47 @@ def parse_pytest_output(stdout: str, stderr: str = "") -> ParsedRun:
             run.collection_error = "collection failed"
 
     run.failed_nodes = [node for _, node in _FAILED_NODE_RE.findall(text)]
+
+    if run.total == 0:
+        # The summary line is not always present: a plugin, a warnings block or a truncated
+        # capture can end the output before it. Without this fallback a suite of hundreds
+        # reported `total: 0`, which is indistinguishable from "nothing ran". pytest prints one
+        # character per test as it goes, so the progress output is a faithful fallback.
+        counts = _count_progress(text)
+        run.passed = counts["passed"]
+        run.failed = counts["failed"]
+        run.errors = counts["errors"]
+        run.skipped = counts["skipped"]
+        run.xfailed = counts["xfailed"]
+        run.xpassed = counts["xpassed"]
     return run
+
+
+#: One pytest progress line: dots and letters, optionally followed by ``[ 39%]``.
+_PROGRESS_RE = re.compile(r"^[.sFExX]+(?:\s*\[\s*\d+%\])?\s*$")
+
+
+def _count_progress(text: str) -> dict[str, int]:
+    """Count pytest's progress characters: one character per test result."""
+    out = {"passed": 0, "failed": 0, "errors": 0, "skipped": 0, "xfailed": 0, "xpassed": 0}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or not _PROGRESS_RE.match(stripped):
+            continue
+        for ch in stripped:
+            if ch == ".":
+                out["passed"] += 1
+            elif ch == "F":
+                out["failed"] += 1
+            elif ch == "E":
+                out["errors"] += 1
+            elif ch == "s":
+                out["skipped"] += 1
+            elif ch == "x":
+                out["xfailed"] += 1
+            elif ch == "X":
+                out["xpassed"] += 1
+    return out
 
 
 def parse_junit(xml_text: str) -> ParsedRun:

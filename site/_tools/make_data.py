@@ -858,3 +858,85 @@ bundle_parts.append("};")
 write_text(DATA / "bundle.js", "\n".join(bundle_parts) + "\n")
 print(f"bundle.js  {(DATA / 'bundle.js').stat().st_size} bytes")
 print("done")
+
+
+# --------------------------------------------------------------------------- #
+# 7. the labelled corpus for the LIVE PLAYGROUND                              #
+# --------------------------------------------------------------------------- #
+# `site/analyzers.js` is a JavaScript port of the Python analyzers so a visitor can run the rules in the
+# browser. It is only worth having if it agrees with the original, so this emits, for every fixture, the
+# real diff AND the exact findings Python produces for it. `site/check_playground.mjs` then asserts the
+# browser's whole path -- parse the diff, run the rules -- reproduces these. Generated here rather than by a
+# separate script so the two cannot drift: there is one source of truth, and it is the Python analyzers.
+import asyncio  # noqa: E402
+
+sys.path.insert(0, str(REPO / "src"))
+from vigil.analyzers import default_analyzers  # noqa: E402
+
+analyzer_fixtures: dict[str, Any] = {}
+for name, entry in sorted(catalogue.items()):
+    fx = load_fixture(name)
+    snapshot = fx.snapshot()
+    findings: list[dict[str, Any]] = []
+    for analyzer in default_analyzers():
+        try:
+            result = asyncio.run(analyzer.run(snapshot))
+        except Exception:  # noqa: BLE001 - one analyzer must not lose the fixture
+            continue
+        for found in getattr(result, "findings", []):
+            findings.append(
+                {
+                    "rule_id": str(found.rule_id),
+                    "path": str(found.path),
+                    "line": int(found.line or 0),
+                    "severity": str(found.severity),
+                    "category": str(found.category),
+                    "title": str(found.title),
+                    "quote": str(getattr(found, "evidence_quote", "") or ""),
+                }
+            )
+    analyzer_fixtures[name] = {
+        "name": name,
+        "pr": int(entry.get("pr", 1)),
+        "note": str(entry.get("note", "")),
+        "kind": "defect" if entry.get("expect") else "control",
+        "expect": [
+            {
+                "id": item.get("id"),
+                "path": item.get("path"),
+                "line": item.get("line"),
+                "rule_id": item.get("rule_id"),
+                "severity": item.get("severity"),
+                "category": item.get("category"),
+                "why": item.get("why"),
+            }
+            for item in (entry.get("expect") or [])
+        ],
+        "python_findings": findings,
+        "diff": fx.diff,
+        # The parsed added lines, so `check_analyzers.mjs` can test the RULE ENGINE in isolation and
+        # `check_playground.mjs` can test the DIFF PARSER plus the engine. Two different claims, and the
+        # second catches a parser bug the first cannot see.
+        "added_lines": [
+            {"path": str(fd.path), "line": int(ln.new_no or 0), "text": ln.text}
+            for fd in parse_unified_diff(fx.diff)
+            for h in fd.hunks
+            for ln in h.lines
+            if ln.kind == "add"
+        ],
+    }
+
+analyzer_doc = {
+    "source": "vigil.analyzers (Python) -- the source of truth for the browser port",
+    "commit": COMMIT,
+    "fixtures": analyzer_fixtures,
+}
+analyzer_json = json.dumps(analyzer_doc, ensure_ascii=False, separators=(",", ":")) + "\n"
+write_text(DATA / "analyzers.json", analyzer_json)
+write_text(
+    DATA / "analyzers-bundle.js",
+    "window.VIGIL_ANALYZER_DATA = " + analyzer_json.rstrip("\n") + ";\n",
+)
+total = sum(len(f["python_findings"]) for f in analyzer_fixtures.values())
+print(f"analyzers.json  {len(analyzer_fixtures)} fixtures, {total} Python findings")
+print("analyzers-bundle.js  the same bytes as a script, so the page works from file:// too")

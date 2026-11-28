@@ -108,8 +108,8 @@
    "id": "judge"
   }
  ],
- "commit": "e0a92a99e5c1548284f21d21f926cc7170143bcf",
- "commit_date": "2026-11-28T17:13:44Z",
+ "commit": "add75a5896244accd5c50ba47497a642d753fb6c",
+ "commit_date": "2026-11-28T18:32:09Z",
  "corpus": {
   "bad_pushes": "0",
   "controls": 4,
@@ -175,15 +175,15 @@
  "experiments": {
   "append_consistent": {
    "communique": {
-    "exit_code": 0,
-    "stdout": "OK  /tmp/vigil-site-exp/append-consistent.jsonl\nevents  58\nhead    e16aaa30ab48af538f236775de66dcfb4fae3b36a4015d72a416c65c66ea03d9\nsealed  yes"
+    "exit_code": 1,
+    "stdout": "BROKEN  /tmp/vigil-site-exp/append-consistent.jsonl\nevents  58\nhead    e16aaa30ab48af538f236775de66dcfb4fae3b36a4015d72a416c65c66ea03d9\nsealed  yes\nfirst bad seq 56\nreason        event after the seal (seal at seq 56, last event at seq 57)"
    },
    "describe": "the same event, but with prev and hash recomputed so the chain stays internally consistent",
    "library": {
-    "first_bad_seq": null,
+    "first_bad_seq": 56,
     "n": 58,
-    "ok": true,
-    "reason": "",
+    "ok": false,
+    "reason": "event after the seal (seal at seq 56, last event at seq 57)",
     "sealed": true
    },
    "seal_still_says": {

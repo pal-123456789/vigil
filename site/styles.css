@@ -1447,6 +1447,202 @@ table.data tr.is-bad-arm td { background: rgba(224, 112, 95, 0.055); }
 }
 
 /* ==========================================================================
+   Live analyzer playground
+   Same surface system as the trace and corpus panels, with a clear
+   input → run → result hierarchy so the visitor can use it before reading
+   anything else on the page.
+   ========================================================================== */
+.playground-panel {
+  display: grid;
+  gap: 1rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--radius);
+  padding: clamp(1rem, 2.4vw, 1.6rem);
+}
+
+.playground-controls {
+  display: grid;
+  grid-template-columns: auto minmax(10rem, 1fr) auto auto;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.playground-controls label,
+.play-input-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.playground-controls select {
+  min-width: 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  padding: 0.6rem 0.7rem;
+}
+
+.playground-controls select:focus-visible,
+.play-diff-input:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line-2);
+}
+
+.btn-quiet:hover { color: var(--text); border-color: var(--accent-line); }
+
+.play-status {
+  grid-column: 1 / -1;
+  min-height: 1.3em;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.play-diff-input {
+  width: 100%;
+  min-height: 17rem;
+  resize: vertical;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: #090c10;
+  color: #c6d0dc;
+  padding: 0.95rem 1rem;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  line-height: 1.6;
+  tab-size: 4;
+}
+
+.play-results {
+  display: grid;
+  gap: 0.75rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+
+.play-results-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.play-results-head h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-h3);
+  font-weight: 500;
+}
+
+.play-count,
+.play-rule,
+.play-anchor,
+.play-python code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.play-findings { display: grid; gap: 0.55rem; }
+
+.play-result {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem 0.9rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  padding: 0.75rem 0.9rem;
+}
+
+.play-result-top { display: flex; align-items: baseline; gap: 0.6rem; }
+.play-rule { color: var(--accent); }
+.play-severity {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.play-title { font-size: 0.95rem; font-weight: 600; grid-column: 1; }
+.play-anchor { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.play-why {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.play-sev-critical, .play-sev-high { border-left-color: var(--bad); }
+.play-sev-medium { border-left-color: var(--accent); }
+.play-sev-low { border-left-color: var(--ok); }
+
+.play-result-empty,
+.play-expect-clean {
+  font-size: var(--fs-small);
+  color: var(--ok);
+  border-left: 2px solid var(--ok);
+  background: var(--ok-soft);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0.6rem 0.75rem;
+}
+
+.play-expectation { font-size: var(--fs-small); color: var(--muted); }
+.play-expect-item { padding: 0.3rem 0; border-left: 2px solid var(--line-2); padding-left: 0.7rem; }
+
+.play-parity {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.75rem;
+}
+.play-parity.is-match { color: var(--ok); border-color: rgba(94, 192, 140, 0.4); background: var(--ok-soft); }
+.play-parity.is-drift { color: var(--bad); border-color: rgba(224, 112, 95, 0.45); background: var(--bad-soft); }
+
+.play-python {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.play-python-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+@media (max-width: 640px) {
+  .playground-controls { grid-template-columns: 1fr 1fr; }
+  .playground-controls label,
+  .playground-controls select,
+  .play-status { grid-column: 1 / -1; }
+  .play-title { grid-column: 1 / -1; }
+  .play-anchor { grid-column: 1 / -1; grid-row: auto; }
+}
+
+@media print {
+  .playground-panel { border-color: #bbb; background: #fff; color: #111; }
+  .play-diff-input { display: none; }
+}
+/* ==========================================================================
    Entry motion — one fade/slide, nothing else
    ========================================================================== */
 .js .reveal {

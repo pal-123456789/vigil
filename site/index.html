@@ -36,6 +36,7 @@
     <a href="#gate">The gate</a>
     <a href="#tamper">Audit trail</a>
     <a href="#corpus">Corpus</a>
+    <a href="#playground">Live test</a>
     <a href="#numbers">Numbers</a>
     <a href="#check">Check it</a>
   </nav>
@@ -454,6 +455,49 @@
   </p>
 </section>
 
+<!-- ============================================================ PLAYGROUND -->
+<section id="playground" class="section playground-section">
+  <header class="section-head">
+    <p class="section-index">04 · LIVE</p>
+    <h2>Try the review rules on a real diff</h2>
+    <p class="section-lede">
+      Pick one of the fourteen committed fixtures or paste a unified diff. The browser runs the same
+      detection rules against added lines. This is a JavaScript port for the demo; the Python agent is
+      the source of truth, and CI checks the port against all fourteen fixtures.
+    </p>
+  </header>
+
+  <div class="playground-panel">
+    <div class="playground-controls">
+      <label for="play-fixture">Fixture</label>
+      <select id="play-fixture" aria-describedby="play-source-note"></select>
+      <button id="play-run" class="btn btn-primary" type="button">Run rules</button>
+      <button id="play-clear" class="btn btn-quiet" type="button">Clear</button>
+      <span id="play-status" class="play-status" aria-live="polite">Choose a fixture or paste a diff.</span>
+    </div>
+    <label class="play-input-label" for="play-diff">Unified diff</label>
+    <textarea id="play-diff" class="play-diff-input" spellcheck="false" aria-label="Paste a unified diff to analyse"></textarea>
+    <p id="play-source-note" class="muted small">
+      Test data is local to this page. Pasted diffs are analysed in your browser and are not uploaded.
+    </p>
+    <div class="play-results" aria-live="polite">
+      <div class="play-results-head">
+        <h3>Findings</h3>
+        <span id="play-count" class="play-count">Not run</span>
+      </div>
+      <div id="play-findings" class="play-findings">
+        <p class="muted">Run a fixture to see which rules match its added lines.</p>
+      </div>
+      <div id="play-expectation" class="play-expectation"></div>
+    </div>
+  </div>
+  <p class="limit-inline">
+    <span class="limit-key">limit</span>
+    This browser demo runs the deterministic detection rules only. It does not call an LLM, post a review,
+    or upload your diff. The full Python pipeline is checked by <code>make judge</code>.
+  </p>
+</section>
+
 <!-- ============================================================ NUMBERS -->
 <section id="numbers" class="section">
   <header class="section-head">
@@ -817,6 +861,8 @@ $ </code></pre>
 
 <script src="chain.js"></script>
 <script src="data/bundle.js"></script>
+  <script src="data/analyzers-bundle.js"></script>
+  <script type="module" src="playground.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -209,10 +209,17 @@ say "9. determinism: the same input, the same bytes"
 # --------------------------------------------------------------------------- #
 mkdir -p "$EV/determinism"
 rm -rf "$EV/determinism/a" "$EV/determinism/b"
-for d in a b; do
-    mkdir -p "$EV/determinism/$d"
-    env -u ADAPTION_API_KEY -u OPENAI_API_KEY uv run --quiet vigil run --repo fake:fx03 --pr 3 \
-      --mode offline --trace-dir "$EV/determinism/$d" >"$EV/determinism/$d.log" 2>&1 || true
+  # EACH RUN GETS ITS OWN VIGIL_HOME. This check failed on CI with the two traces differing in the
+  # NUMBER of events -- run A had thirteen lines where run B had eight -- which is not a field drifting
+  # but a structural divergence, and ambient state is the only thing that can produce it. VIGIL_HOME
+  # holds the STOP latch, the kill files and the store; two runs sharing it are not two independent
+  # runs, so a determinism check that does not control its inputs cannot conclude anything about its
+  # outputs.
+  for d in a b; do
+    mkdir -p "$EV/determinism/$d/home"
+    env -u ADAPTION_API_KEY -u OPENAI_API_KEY VIGIL_HOME="$EV/determinism/$d/home" \
+      uv run --quiet vigil run --repo fake:fx03 --pr 3 --mode offline \
+      --trace-dir "$EV/determinism/$d" >"$EV/determinism/$d.log" 2>&1 || true
   done
   HAVE_A=0; HAVE_B=0
   [ -f "$EV/determinism/a/run.jsonl" ] && HAVE_A=1

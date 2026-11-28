@@ -139,6 +139,31 @@ class AnalyzePhase(BasePhase):
             )
 
         # ---- 3. the grounding gate ------------------------------------------
+        from vigil.verify.grounding import ablated as grounding_ablated
+
+        if model_findings and grounding_ablated():
+            # The ablation arm. Recorded so an ablated run can never be mistaken for a normal one: a
+            # trace from this mode must say what was switched off, or the numbers it produces are
+            # unreadable evidence.
+            ctx.record("degraded", {"capability": "grounding", "why": "ABLATED: gate disabled"})
+            ctx.degraded("grounding")
+            findings.extend(model_findings)
+            stats["model"] = {
+                "proposed": len(model_findings),
+                "grounded": len(model_findings),
+                "rejected": 0,
+                "unparseable": 0,
+                "ablated": True,
+            }
+            for finding in findings:
+                ctx.record("finding", finding.model_dump(mode="json"))
+            return self.ok(
+                {
+                    "findings": findings,
+                    "analyzer_stats": stats,
+                    "size_label": self._size_label(findings),
+                }
+            )
         if model_findings:
             from vigil.verify.grounding import changed_lines_for, verify_findings
 

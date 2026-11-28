@@ -510,6 +510,61 @@ def monitor(
     serve(host="127.0.0.1", port=port, bus=bus, manager=manager, traces_dir=trace_dir, home=home)
 
 
+@app.command("eval")
+def eval_cmd(
+    fixture: Annotated[str | None, typer.Option(help="evaluate only this fixture")] = None,
+    mode: Annotated[str, typer.Option(help="offline | replay | live")] = "replay",
+    k: Annotated[int, typer.Option(help="trials per fixture, for pass^k")] = 1,
+    ablation: Annotated[
+        str | None, typer.Option(help="run only this ablation arm: no_screen, no_grounding, offline")
+    ] = None,
+    no_ablations: Annotated[
+        bool, typer.Option("--no-ablations", help="skip the ablation table (much faster)")
+    ] = False,
+    out: Annotated[Path | None, typer.Option(help="write the report here (.md, and .json beside it)")] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="print the machine-readable report")] = False,
+    gate: Annotated[bool, typer.Option("--gate", help="exit 33 unless every fixture passes")] = False,
+) -> None:
+    """Run the evaluation and write the report.
+
+    The report is deterministic: two runs of the same inputs produce byte-identical output, so it can
+    be diffed. Timing is reported in its own section and never folded into a pass rate.
+
+    `--gate` exists so CI can depend on it. It exits 33 rather than 1, because "the evaluation ran and
+    the agent did not pass" is a different outcome from "the harness could not run".
+    """
+    from vigil.eval.ablations import arm_specs
+    from vigil.eval.run import run_eval
+
+    if ablation and ablation not in {a[0] for a in arm_specs()}:
+        _fail(
+            VigilError(f"unknown ablation {ablation!r}; choose from {', '.join(a[0] for a in arm_specs())}")
+        )
+    try:
+        outcome = run_eval(
+            fixture=fixture,
+            mode=mode,
+            k=k,
+            with_ablations=not no_ablations,
+            out=out,
+        )
+    except Exception as exc:  # noqa: BLE001 - a harness failure is reported, not a traceback
+        _fail(VigilError(f"the evaluation could not run: {type(exc).__name__}: {exc}"))
+
+    if json_out:
+        typer.echo(outcome.report.to_json())
+    else:
+        typer.echo(outcome.report.render())
+    if out is not None:
+        typer.secho(f"\nwrote {out} and {Path(out).with_suffix('.json')}", fg=typer.colors.CYAN)
+
+    if gate and not outcome.ok:
+        failed = [v.fixture for v in outcome.verdicts if not v.passed]
+        typer.secho(f"\nnot all fixtures passed: {', '.join(failed)}", fg=typer.colors.RED)
+        raise typer.Exit(code=33)
+    raise typer.Exit(code=0)
+
+
 @app.command()
 def score(
     mode: Annotated[str, typer.Option(help="offline | replay | live")] = "replay",

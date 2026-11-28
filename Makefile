@@ -46,3 +46,10 @@ sandbox-check: ## prove the hardened sandbox really isolates (needs the image)
 .PHONY: judge
 judge: ## the whole judge path: one command, a verdict, and evidence/ to back it
 	bash scripts/judge.sh
+
+.PHONY: eval eval-quick
+eval: ## the full evaluation with the ablation table, into EVAL-results.md
+	uv run vigil eval --out EVAL-results.md
+
+eval-quick: ## the evaluation without ablations (about a second)
+	uv run vigil eval --no-ablations

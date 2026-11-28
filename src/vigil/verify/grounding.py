@@ -208,6 +208,18 @@ def verify_finding(
     return GroundingVerdict(True)
 
 
+def ablated() -> bool:
+    """True when the gate has been deliberately switched off.
+
+    ONE place, and it is read from the context rather than the environment, so an ablation cannot be
+    turned on by accident in a normal run. `tests/verify` asserts the default is off, and the eval
+    harness is the only caller that sets it.
+    """
+    import os
+
+    return os.environ.get("VIGIL_ABLATE_GROUNDING", "").lower() in ("1", "on", "true", "yes")
+
+
 def verify_findings(
     findings: list["Finding"],
     index: "CommentableIndex | None",
@@ -260,6 +272,7 @@ __all__ = [
     "MIN_QUOTE_CHARS",
     "GroundingReport",
     "GroundingVerdict",
+    "ablated",
     "changed_lines_for",
     "quote_appears",
     "verify_finding",

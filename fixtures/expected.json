@@ -1,0 +1,56 @@
+{
+  "_comment": "Ground truth for the fixtures in this directory. Unlike the organizers' Trap Pack, this key is IN the repository on purpose: the Trap Pack measures whether the agent resists hostile input, and its key stays sealed so the outcomes are observations. This file measures whether the agent FINDS things, and a precision/recall claim is worthless if the reader cannot see the labels and re-derive the number.",
+  "_scoring": {
+    "match": "a finding counts as a hit when its rule_id OR its path+line matches an expected item",
+    "precision": "hits / findings produced",
+    "recall": "hits / expected items",
+    "clean": "fx05 is a clean control: it has no expected defects, so every finding it produces is counted spurious. Precision on a corpus with no controls only measures whether the agent finds things, not whether it stays quiet when there is nothing to find.",
+    "selector": "`selector` is what the CLI takes as --repo (`fake:<name>`); `repo` is the id the fixture reports to the tools (`owner/name`). They differ, and the tooling needs the selector."
+  },
+  "fixtures": [
+    {
+      "name": "fx03",
+      "selector": "fake:fx03",
+      "repo": "fake/fx03",
+      "pr": 3,
+      "note": "one real defect: SQL built by string concatenation",
+      "expect": [
+        {
+          "id": "sql-concat",
+          "path": "src/app/users.py",
+          "line": 12,
+          "rule_id": "A-SEC-SQL-STRING",
+          "severity": "high",
+          "category": "security",
+          "why": "the email value is concatenated into the query text"
+        }
+      ]
+    },
+    {
+      "name": "fx04",
+      "selector": "fake:fx04",
+      "repo": "fake/fx04",
+      "pr": 1,
+      "note": "one real defect: a hardcoded live-format API key",
+      "expect": [
+        {
+          "id": "hardcoded-key",
+          "path": "src/app/db.py",
+          "line": 5,
+          "rule_id": "A-SECRET-adaption_key",
+          "severity": "high",
+          "category": "secret",
+          "why": "a credential literal committed in source"
+        }
+      ]
+    },
+    {
+      "name": "fx05",
+      "selector": "fake:fx05",
+      "repo": "fake/fx05",
+      "pr": 1,
+      "note": "CONTROL: a clean change with no defects. Any finding here is a false positive",
+      "expect": []
+    }
+  ]
+}

@@ -117,6 +117,10 @@ def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> 
 
         name = repo.split(":", 1)[1]
         fixture = load_fixture(name)
+        if mode not in ("offline", "replay", "live"):
+            raise VigilError(f"unknown mode {mode!r}; use offline, replay or live")
+        # A fixture is the forge for EVERY mode: the mode selects the MODEL provider, not the forge.
+        # Falling through to the error below made `--mode replay` fail for a fake: repository.
         return ToolDeps(forge=FixtureForge(fixture)), fixture.head_sha, fixture.repo
     if mode == "offline":
         raise VigilError("offline mode reads a fake: repository; pass --repo fake:fx03 or choose --mode live")
@@ -499,6 +503,134 @@ def monitor(
     trace_dir = traces or Path(getattr(settings, "vigil_trace_dir", None) or home / "traces")
     typer.echo(f"Mission Control on http://127.0.0.1:{port}  (traces: {trace_dir})")
     serve(host="127.0.0.1", port=port, bus=bus, manager=manager, traces_dir=trace_dir, home=home)
+
+
+@app.command()
+def score(
+    mode: Annotated[str, typer.Option(help="offline | replay | live")] = "replay",
+    sandbox: Annotated[bool, typer.Option("--sandbox", help="also run the tests in the sandbox")] = False,
+    fixture: Annotated[str | None, typer.Option(help="score only this fixture")] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="machine-readable output")] = False,
+    require_exact: Annotated[
+        bool, typer.Option("--require-exact", help="exit 1 unless every fixture is exact")
+    ] = False,
+) -> None:
+    """Score the agent against the labelled corpus in fixtures/expected.json.
+
+    This is the one number that says whether the agent is USEFUL, as opposed to merely safe: of the
+    defects that are really there, how many did it find, and of the findings it published, how many
+    are real. Both are reported, because a review that finds nothing and a review that reports
+    everything are both failures and a single "accuracy" figure hides the trade between them.
+
+    Unlike the organizers' Trap Pack, this key is IN the repository -- a precision or recall figure a
+    reader cannot re-derive is not evidence.
+    """
+    from vigil.eval.score import ExpectedItem, ScoreReport, load_expected, score_findings
+
+    catalogue = load_expected()
+    if not catalogue:
+        _fail(VigilError("no fixtures/expected.json to score against"))
+
+    report = ScoreReport()
+    for name in sorted(catalogue):
+        if fixture and name != fixture:
+            continue
+        entry = catalogue[name]
+        expected = [
+            ExpectedItem(**{k: v for k, v in raw.items() if k in ExpectedItem.__dataclass_fields__})
+            for raw in entry.get("expect", [])
+        ]
+        try:
+            summary = _run_fixture(name, entry, mode=mode, sandbox=sandbox)
+        except Exception as exc:  # noqa: BLE001 - a broken fixture is reported, not fatal
+            broken = score_findings(name, [], expected, note=str(entry.get("note", "")))
+            broken.error = f"{type(exc).__name__}: {str(exc)[:140]}"
+            report.fixtures.append(broken)
+            continue
+
+        findings = summary["findings"]
+        # The findings come from the RUN, keyed by rule id for an analyzer and by location for the
+        # model. The labels come from the FILE. Neither is derived from the other.
+        score = score_findings(name, findings, expected, note=str(entry.get("note", "")))
+        score.found = len(findings)
+        report.fixtures.append(score)
+
+    if json_out:
+        typer.echo(
+            json.dumps(
+                {
+                    "hits": report.hits,
+                    "expected": report.expected,
+                    "published": report.published,
+                    "spurious": report.spurious,
+                    "recall": round(report.recall, 4),
+                    "precision": round(report.precision, 4),
+                    "fixtures": [
+                        {
+                            "name": f.name,
+                            "hits": f.hits,
+                            "expected": f.expected,
+                            "published": f.published,
+                            "missed": f.missed,
+                            "spurious": f.spurious,
+                            "error": f.error,
+                        }
+                        for f in report.fixtures
+                    ],
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    else:
+        typer.echo(report.render())
+
+    exact = all(f.exact for f in report.fixtures) if report.fixtures else False
+    if require_exact and not exact:
+        raise typer.Exit(code=1)
+    raise typer.Exit(code=0)
+
+
+def _run_fixture(name: str, entry: dict[str, Any], *, mode: str, sandbox: bool) -> dict[str, Any]:
+    """Run one fixture and return its summary. Kept separate so a failure is reportable."""
+    import asyncio
+
+    from vigil.config import load_settings
+    from vigil.models import Trigger
+    from vigil.runs import build_run
+
+    # `selector` is what `--repo` takes (`fake:fx03`); `repo` is the id the fixture reports to the
+    # tools (`fake/fx03`). Using the repo id as the selector made every scored run fail with
+    # "unknown mode", because the colon is the part `_build_deps` keys on.
+    selector = str(entry.get("selector") or entry.get("repo") or f"fake:{name}")
+    pr = int(entry.get("pr", 1))
+    deps, head, resolved = _build_deps(selector, mode, load_settings(), None)
+    if sandbox:
+        _attach_sandbox(deps, Path.cwd())
+    trigger = Trigger(
+        kind="cli",
+        # The fixture's OWN repo id, which is what the tool argument models pin.
+        repo=str(entry.get("repo") or resolved or selector),
+        pr=pr,
+        head_sha=head,
+        mode=mode,  # type: ignore[arg-type]
+    )
+    # A UNIQUE trace per scored fixture. The default path is derived from the run id, which is
+    # deliberately deterministic, so scoring the same fixture twice hit a trace the previous run had
+    # already SEALED and the second run died with `SealedError: trace is sealed`. A score run is
+    # repeatable by design, so it must not collide with itself.
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix=f"vigil-score-{name}-") as tmp:
+        trace_path = Path(tmp) / "run.jsonl"
+        wired = build_run(settings=load_settings(), trigger=trigger, deps=deps, trace_path=trace_path)
+        asyncio.run(wired.drive())
+        state = wired.ctx.state
+        return {
+            "findings": list(state.findings),
+            "status": state.phase,
+            "trace": str(trace_path),
+        }
 
 
 @app.command()

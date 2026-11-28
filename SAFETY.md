@@ -164,6 +164,21 @@ during this build is now a regression test: a slot freed by a *cancelled* siblin
 work start **after** the fire. `bounded_gather` now re-checks the token immediately after a slot is
 granted.
 
+**A model call is a pending call too, and it is the longest one.** A reasoning model can take tens of
+seconds to answer. The live provider now races its HTTP request against the kill token
+(`race_cancel`), so a kill closes the connection instead of waiting out the response. This was not
+true until 29 Nov (NEARMISS #16): before, the token was checked only *between* attempts. The test is
+`tests/llm/test_openai_compat.py::test_a_kill_aborts_an_in_flight_model_call_instead_of_waiting_for_the_answer`
+(a transport that would answer in 30 s is stopped in under 1.5 s).
+
+**A kill can cross a process boundary, with one stated limit.** Every `vigil run` owns its own
+cancel registry, so the dashboard cannot fire another terminal's token directly. For such a run
+`POST /runs/{id}/kill` writes the per-run kill file, which that run's watchdog polls every 200 ms,
+and answers **202 `requested`**, not `fired`: it is a request that takes effect within one poll
+interval, and the response says so. The route only does this for a run that has an unsealed trace on
+this host; an unknown run is a 404 and a finished one a 409, because a stale kill file would kill the
+*next* run that reuses an id.
+
 ### 2.2 Children, and why it matters
 
 A run gets a child token. A child inherits exactly one fire and its timestamp; **a child can never

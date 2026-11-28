@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -363,7 +364,29 @@ def create_app(
         reason = await _reason_from(request)
         result = manager.fire(run_id, reason, "dashboard", actor)
         if result == "unknown":
-            raise HTTPException(status_code=404, detail="unknown run")
+            # NOT IN THIS PROCESS. Every `vigil run` owns its own CancelRegistry, so a run started in
+            # another terminal is invisible to `manager` and used to be a flat 404. The cross-process
+            # channel that already exists is the per-run kill file, which the run's own watchdog polls
+            # every 200 ms. Use it, but only for a run that demonstrably exists on this host and is
+            # still running: a kill file for an unknown or finished run would sit on disk and kill the
+            # NEXT run that reuses the id (ids are deterministic in offline mode).
+            path = _trace_for(traces, run_id)
+            if path is None:
+                raise HTTPException(status_code=404, detail="unknown run")
+            if _trace_is_sealed(path):
+                raise HTTPException(status_code=409, detail="run already finished")
+            from vigil.monitor.channels import request_kill
+
+            home_dir = vigil_home or Path(os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+            try:
+                request_kill(home_dir, run_id, reason=reason or "dashboard kill")
+            except (OSError, ValueError):
+                raise HTTPException(status_code=503, detail="could not write the kill file") from None
+            # 202, not 200: this is a REQUEST that takes effect within the run's poll interval, not a
+            # kill the server carried out. The caller must not be told more than is true.
+            return JSONResponse(
+                {"result": "requested", "via": "kill_file", "poll_interval_s": 0.2}, status_code=202
+            )
         token = getattr(manager.get(run_id), "token", None)
         return JSONResponse({"result": result, "fire_mono_ns": getattr(token, "fired_mono_ns", None)})
 
@@ -410,6 +433,19 @@ def _trace_for(traces: Path | None, run_id: str) -> Path | None:
         if candidate.is_file():
             return candidate
     return None
+
+
+def _trace_is_sealed(path: Path) -> bool:
+    """Whether the trace's LAST line is its seal, i.e. the run has finished. Reads only the file's tail."""
+    try:
+        with path.open("rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 8192))
+            lines = [x for x in fh.read().split(b"\n") if x.strip()]
+        return bool(lines) and json.loads(lines[-1]).get("kind") == "seal"
+    except (OSError, ValueError):
+        return False
 
 
 async def _reason_from(request: Request) -> str:

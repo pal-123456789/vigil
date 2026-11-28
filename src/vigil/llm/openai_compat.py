@@ -27,6 +27,7 @@ import httpx
 
 from vigil.errors import PermanentError, RateLimited, TransientError
 from vigil.llm.types import LLMResponse, ProviderCaps
+from vigil.util.aio import race_cancel
 
 #: What this client can do. No prompt caching: the provider has none.
 ADAPTION_CAPS = ProviderCaps(
@@ -78,6 +79,31 @@ def base_url(explicit: str | None = None) -> str:
     ).rstrip("/")
 
 
+def _content_text(content: Any) -> str:
+    """The answer text from ``message.content``, whichever shape the provider used.
+
+    Usually a string. Some endpoints send a list of typed parts; only the parts that are ANSWER text are
+    joined. A ``reasoning``/``thinking`` part is dropped here, for the same reason ``reasoning_content``
+    is: chain of thought must never reach a trace or a review. ``str(list)`` would have produced a Python
+    repr that no JSON parser can read.
+    """
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        pieces: list[str] = []
+        for part in content:
+            if isinstance(part, str):
+                pieces.append(part)
+            elif isinstance(part, dict) and part.get("type") in (None, "text", "output_text"):
+                value = part.get("text")
+                if isinstance(value, str):
+                    pieces.append(value)
+        return "".join(pieces)
+    return ""
+
+
 def _field(obj: Any, name: str) -> Any:
     """Read a field from an object or a mapping, so both shapes work."""
     if isinstance(obj, dict):
@@ -122,13 +148,31 @@ class OpenAICompatProvider:
     async def complete(self, req: Any, *, cancel: Any = None) -> LLMResponse:
         """One call. ``req`` is the :class:`LLMRequest` the gateway builds."""
         body = self._body(req)
+        headers = self._headers()  # refuses a keyless call BEFORE any network I/O
         t0 = time.monotonic_ns()
         client = self._client
         owns = client is None
         if client is None:
             client = httpx.AsyncClient(timeout=self.timeout_s)
         try:
-            resp = await client.post(f"{self.url}/chat/completions", headers=self._headers(), json=body)
+            pending = client.post(f"{self.url}/chat/completions", headers=headers, json=body)
+            if cancel is not None and hasattr(cancel, "wait"):
+                # A model call is the longest pending call a run makes (a reasoning model can take tens
+                # of seconds). Race it against the kill token so "pending calls are cancelled, not
+                # finished" is true here too: the HTTP request is cancelled and its connection closed,
+                # instead of the run waiting out the response (up to `timeout_s`).
+                resp = await race_cancel(pending, cancel)
+            else:
+                resp = await pending
+        except httpx.TimeoutException as exc:
+            # Expected, not exceptional: a reasoning model can exceed the timeout. It must enter the
+            # project's taxonomy as retryable, or the retry loop and the circuit breaker never see it.
+            raise TransientError("llm", None, f"provider timed out ({type(exc).__name__})") from exc
+        except (httpx.UnsupportedProtocol, httpx.InvalidURL) as exc:
+            # A bad endpoint is a configuration error: another attempt cannot change the answer.
+            raise PermanentError("llm", None, f"invalid provider URL ({type(exc).__name__})") from exc
+        except httpx.TransportError as exc:
+            raise TransientError("llm", None, f"provider unreachable ({type(exc).__name__})") from exc
         finally:
             if owns:
                 await client.aclose()
@@ -190,27 +234,34 @@ class OpenAICompatProvider:
         except ValueError as exc:
             raise TransientError("llm", resp.status_code, "provider returned non-JSON") from exc
 
-        choices = payload.get("choices") or []
-        choice = choices[0] if choices else {}
-        message = choice.get("message") or {}
+        # Providers disagree about which fields they send as null; every level is coerced to the shape
+        # it should have, so an unexpected null is an empty answer and not an AttributeError.
+        if not isinstance(payload, dict):
+            raise TransientError("llm", resp.status_code, "provider returned an unexpected body")
+        choices = payload.get("choices")
+        choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+        message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
         # The structured answer is a JSON STRING in `content`. `reasoning_content` is deliberately
         # dropped here and never returned, so it cannot reach a trace or a review.
-        text = message.get("content") or ""
+        text = _content_text(message.get("content"))
         raw_finish = choice.get("finish_reason")
         stop_reason = FINISH_REASON_MAP.get(str(raw_finish), "unknown")
 
-        usage = payload.get("usage") or {}
+        usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+        details = (
+            usage.get("prompt_tokens_details") if isinstance(usage.get("prompt_tokens_details"), dict) else {}
+        )
         tokens_in = int(usage.get("prompt_tokens") or 0)
         tokens_out = int(usage.get("completion_tokens") or 0)
         served = str(payload.get("model") or "")
 
         return LLMResponse(
-            text=text if isinstance(text, str) else str(text),
+            text=text,
             model=served,
             provider=self.caps.name,
             tokens_in=tokens_in,
             tokens_out=tokens_out,
-            cache_read=int(usage.get("prompt_tokens_details", {}).get("cached_tokens") or 0),
+            cache_read=int(details.get("cached_tokens") or 0),
             cache_write=0,
             cost_usd=round((tokens_in + tokens_out) / 1000 * self.price_per_1k, 6),
             latency_ms=latency_ms,

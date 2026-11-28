@@ -423,3 +423,44 @@ its seal proves integrity since sealing, never who sealed it.
 the attack first, make sure it passes on the broken code, and only then write the fix. And when a
 verifier records a field, ask what binds that field to the thing it describes: a signature over a value
 the signer also controls proves nothing about the data.
+
+---
+
+## 16. The kill switch could not stop the longest call a run makes
+
+**What happened.** Every claim about the kill switch was proven for *tool calls*: they run under
+`race_cancel`, the token is re-checked immediately before dispatch, and a queued call is recorded as
+`not_started`. The model call, which is the longest pending call a run makes, was not a tool call. The
+live provider accepted a `cancel` argument and ignored it; the gateway checked the token before each
+*attempt* and between attempts, never during one. A test written to settle the question made it
+concrete: a fake HTTP transport that answers after 30 seconds, a real kill token fired at 150 ms. On
+the old code the kill waited for the response.
+
+```text
+before   kill fired at 0.15 s → gateway.call still pending after 5 s   (test failed by timeout)
+after    kill fired at 0.15 s → Cancelled in well under 1.5 s, the HTTP request closed
+```
+
+For a reasoning model that is up to the 120 s client timeout between pressing KILL and the run
+noticing. "Pending calls are cancelled, not finished" was true of every call but this one.
+
+**It was found by a test for something else.** The provider had no test file at all. Writing the
+ordinary ones (what does it do with a timeout? with a null field?) turned up three more defects the
+same afternoon: a `ReadTimeout` escaped as a raw `httpx` exception that the retry loop and the circuit
+breaker could not classify (a slow model is the *expected* failure of this provider, not an exceptional
+one); a `"prompt_tokens_details": null` crashed the parser with `AttributeError`; and a list-shaped
+`content` was returned as a Python repr that no JSON parser can read. Handoff §5 had noticed that every
+high-severity defect of the build lived in a file with no tests. That sentence was correct, and
+this was the file it was about.
+
+**A second kill path, closed the same day.** The dashboard's per-run kill returned 404 for any run that
+was not started inside the monitor process, because each run owns its own cancel registry. The
+cross-process channel already existed (the per-run kill file, polled every 200 ms); the route simply did
+not use it. It does now, with two restrictions that matter: it answers 202 `requested` rather than
+claiming it fired something, and it refuses a run that is unknown (404) or already sealed (409), because
+a kill file for a finished run would sit on disk and kill the next run that reuses the id.
+
+**The lesson.** A safety claim is as strong as the longest call it has not been tested against. List
+the things a run waits on (a subprocess, a network response, a lock, a sleep) and ask of each one:
+what does a kill do while the run is *inside* it? The answer for tools was a design; the answer for
+the model call was an accident.

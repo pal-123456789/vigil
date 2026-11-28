@@ -95,6 +95,10 @@ class ChannelPoller:
             self.cancels.root.fire(reason, "kill_file")
             for run_id in self.cancels.fire_all(reason, "kill_file"):
                 fired.append((run_id, "kill_file"))
+            # RECORD BEFORE RETURNING. This branch used to return here, above the `self.fired.extend`
+            # below, so a latch kill was never added to `fired` -- the channel that needs no server, no
+            # port and no protocol was the one whose kills were invisible in the poller's own record.
+            self.fired.extend(fired)
             return fired
         for run_id in running:
             try:
@@ -107,13 +111,33 @@ class ChannelPoller:
             row = self.cancels.fire(run_id, reason, "kill_file")
             if row == "fired":
                 fired.append((run_id, "kill_file"))
+                # CONSUME THE CHANNEL. The file used to stay on disk forever, and run ids are
+                # deterministic in offline and replay mode -- so a kill written for one run silently
+                # killed the NEXT run that happened to reuse the id. A signal that is never consumed is
+                # not a signal, it is a landmine.
+                self._consume(path)
         self.fired.extend(fired)
         return fired
 
+    @staticmethod
+    def _consume(path: Path) -> None:
+        """Remove a kill file once it has been acted on. Best effort: a failure here must not stop a kill."""
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
     def _read(self, path: Path) -> str:
+        """The kill file's contents, used only as a REASON. Never allowed to prevent the kill.
+
+        `UnicodeDecodeError` is not an `OSError`, so a kill file holding a stray byte -- a truncated
+        write, a binary editor, a different encoding -- raised straight out of the poller and the run was
+        never stopped. The reason is a courtesy; the kill is the job. This caught by a test I wrote to
+        check exactly that, which is the only reason it is fixed.
+        """
         try:
             text = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return ""
         cleaned = "".join(ch for ch in text if ch.isprintable()).strip()
         return cleaned[: self.reason_clip]

@@ -29,8 +29,12 @@ test-all: ## everything except live/stranger
 	uv run pytest -q -m "not live and not stranger"
 
 .PHONY: docs-check
-docs-check: ## verify the numbers in the docs match the code
+docs-check: ## verify the numbers in the docs match the code (never writes)
 	uv run python scripts/docs_check.py
+
+.PHONY: docs-fix
+docs-fix: ## update the generated numbers in the docs
+	uv run python scripts/docs_check.py --fix
 
 .PHONY: gate
 gate: lint type test fixtures-check docs-check ## everything CI runs (no Docker needed)

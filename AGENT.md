@@ -23,7 +23,7 @@ proven-green patch.
 ```mermaid
 graph LR
     T["Trigger<br/><i>PR opened · CLI · webhook</i>"] --> O["Orchestrator"]
-    O --> P["9 phases"]
+    O --> P["8 phase handlers"]
     P --> TL["Tools<br/><i>through one dispatcher</i>"]
     TL --> F["Forge<br/><i>GitHub or fixture</i>"]
     P --> TR["Trace<br/><i>chained + sealed</i>"]
@@ -45,7 +45,7 @@ Dependencies point **one way only**. `tests/dx/test_layering.py` is the guard.
 | **L4** | L0–L3 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` |
 | **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*`, `shadow/*`, `demo/*` |
 
-**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,269<!--/V:src_lines--> lines · <!--V:tests-->834<!--/V:tests--> tests · <!--V:test_lines-->11,696<!--/V:test_lines--> test lines**
+**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,278<!--/V:src_lines--> lines · <!--V:tests-->838<!--/V:tests--> tests · <!--V:test_lines-->11,797<!--/V:test_lines--> test lines**
 
 A reason this matters practically: the whole pipeline can be driven by fakes with no network, no
 Docker and no keys, which is exactly what the test suite does in 2.4 seconds.
@@ -54,7 +54,7 @@ Docker and no keys, which is exactly what the test suite does in 2.4 seconds.
 
 ## 3. The phases
 
-Nine handlers. Each returns a **transition event**; none names a target phase, and the table decides
+Eight phase handlers. Each returns a **transition event**; none names a target phase, and the table decides
 what that event means. A phase that could name its own successor could skip a gate.
 
 | Phase | Job | May write to state |
@@ -64,7 +64,7 @@ what that event means. A phase that could name its own successor could skip a ga
 | `GATHER` | Read the PR, diff and CI state; enforce size caps **before** analysis | 7 fields |
 | `ANALYZE` | Deterministic analyzers first, then grounded model findings | 8 fields |
 | `VERIFY` | Run the tests on the head revision; diagnose a failure | 9 fields |
-| `ACT` | Stage the review; push a fix only if proven green | 6 fields |
+| `ACT` | Stage and submit ONE review; nothing is pushed | 6 fields |
 | `SUMMARIZE` | Post exactly one review, then stop | 2 fields |
 | `ESCALATE` | Say precisely what a human must decide | 2 fields |
 
@@ -114,6 +114,8 @@ declared shape is a `DENY` (`R-SCHEMA`) before the policy engine is even consult
 | `get_pr` | READ | NONE | INIT…ACT | Read the pull request |
 | `get_diff` | READ | NONE | INIT…ACT | Read the diff at a pinned sha |
 | `get_ci_state` | READ | NONE | INIT…ACT | Read CI state and failed jobs |
+| `stage_review` | Stage the review as PENDING |
+| `submit_review` | Submit the staged review |
 | `screen_text` | READ | NONE | GATHER, ANALYZE | Normalise untrusted text, report signals |
 
 `screen_text` is a **READ** on purpose. Screening makes an injection *visible*; it does not act on
@@ -172,7 +174,7 @@ Policy is **code**. First match wins; the fall-through is `DENY`.
 |---:|---|---|---|
 | 1 | `R-MERGE` | DENY | Anything that would merge |
 | 2 | `R-FORBIDDEN` | DENY | Forbidden names, dangerous patterns, `blast=ORG` |
-| 3 | `R-DISCARD` | ALLOW | Discarding **this run's own** pending review |
+| 3 | `R-DISCARD` | ALLOW | Discarding **this run's own** pending review (unreachable in practice: the tool is not registered, and the real discard bypasses the policy engine — see SAFETY.md) |
 | 4 | `R-DISCARD-OTHER` | DENY | Discarding somebody else's review |
 | 5 | `R-PHASE` | DENY | A tool used outside its declared phases |
 | 6 | `R-TARGET` | DENY | Another repo, PR or sha |
@@ -283,7 +285,7 @@ Stated plainly, because a judge reads what is shipped rather than what is claime
 - **A run with no key reports `degraded{capability:"llm"}`.** That is the designed offline
   behaviour, not a gap: the gateway, cassettes, the live provider and the grounding gate are all
   implemented and tested, and the deterministic analyzers still produce findings.
-- The **sandbox is not implemented**. `VERIFY` reports `degraded{capability:"verify"}` and sets
+- The **sandbox is implemented** (`sandbox/`): VERIFY runs the suite in the hardened container and names `degraded{capability:"verify"}` when it cannot. `VERIFY` reports `degraded{capability:"verify"}` and sets
   `verify_skipped`, and the review says the tests were **not run**.
 - **Mission Control and the kill switch are built**: a dashboard with an SSE stream, run views and a
   trace verifier; `POST /runs/{id}/kill`, `POST /kill-all`, `vigil kill`, and a `~/.vigil/STOP`

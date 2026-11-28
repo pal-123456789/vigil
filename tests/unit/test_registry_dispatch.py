@@ -131,7 +131,12 @@ class _Row:
 
 
 class _Store:
-    """A list-collecting effects ledger with the argument order the dispatcher calls."""
+    """A list-collecting effects ledger with the real store's declared signatures.
+
+    It used to say "the argument order the dispatcher calls", which is how the dispatcher's bug stayed
+    invisible: the fake agreed with the caller instead of with the protocol, so a mismatch between the
+    two could not fail a test. A fake must imitate the thing it stands in for.
+    """
 
     def __init__(self) -> None:
         self.rows: dict[str, _Row] = {}
@@ -141,13 +146,29 @@ class _Store:
     def effect_state(self, idem: str) -> _Row | None:
         return self.rows.get(idem)
 
-    def begin_effect(self, run_id: str, idem: str, call_id: str, tool: str, args_digest: str) -> None:
+    def begin_effect(
+        self,
+        idem: str,
+        *,
+        run_id: str,
+        call_id: str = "",
+        tool: str = "",
+        args_digest: str = "",
+        remote_ref: str | None = None,
+    ) -> None:
         self.begins.append(idem)
         self.rows[idem] = _Row("pending")
 
-    def record_effect(self, run_id: str, idem: str, payload: dict[str, Any] | None) -> None:
-        self.records.append((idem, payload))
-        self.rows[idem] = _Row("done", payload)
+    def record_effect(
+        self,
+        idem: str,
+        *,
+        result: dict[str, Any] | None = None,
+        remote_ref: str | None = None,
+        run_id: str | None = None,
+    ) -> None:
+        self.records.append((idem, result))
+        self.rows[idem] = _Row("done", result)
 
     def fail_effect(self, idem: str, reason: str) -> None:
         self.rows[idem] = _Row("failed")

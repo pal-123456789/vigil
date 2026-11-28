@@ -224,8 +224,17 @@ class Dispatcher:
                 self.ctx.cancel.check()
 
             if idem is not None and self.store is not None:
+                # KEYWORD arguments, because that is how the ledger declares them: `begin_effect(idem,
+                # *, run_id, call_id, tool, args_digest)`. This was called positionally, so every WRITE
+                # raised TypeError before its handler ran and the exactly-once ledger never recorded
+                # anything outside the unit tests -- whose fake had been written to match the WRONG
+                # order, which is why the suite was green.
                 self.store.begin_effect(
-                    self.ctx.run_id, idem, call.call_id, spec.name, args_digest(call.args)
+                    idem,
+                    run_id=self.ctx.run_id,
+                    call_id=call.call_id,
+                    tool=spec.name,
+                    args_digest=args_digest(call.args),
                 )
             self._rec(call, "running", rule_id=dec.rule_id, idem=idem)
 
@@ -255,7 +264,7 @@ class Dispatcher:
 
             # 11. effect first, then the terminal line
             if idem is not None and self.store is not None:
-                self.store.record_effect(self.ctx.run_id, idem, payload)
+                self.store.record_effect(idem, result=payload, run_id=self.ctx.run_id)
             counters = dict(self.ctx.state.counters)
             counters[spec.name] = counters.get(spec.name, 0) + 1
             self.ctx.state = self.ctx.state.model_copy(update={"counters": counters})

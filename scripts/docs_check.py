@@ -44,8 +44,15 @@ def substitute(docs: dict[str, str], values: dict[str, str]) -> tuple[dict[str, 
         new_text = VALUE_RE.sub(repl, text)
         if new_text != text:
             changed += 1
-            path = ROOT / name
-            path.write_text(new_text)
+            # WRITE ONLY WHEN ASKED. This used to rewrite on every run, which made the check unable to
+            # fail: a stale generated number was silently corrected and the script then printed
+            # "no drift". A verification step that mutates what it verifies is not a verification, and
+            # it let a dozen stale figures survive -- including counts that contradicted the same
+            # document two paragraphs away.
+            if FIX:
+                (ROOT / name).write_text(new_text)
+            else:
+                failures.append(f"{name}: a generated value is stale (run `make docs-fix` to update it)")
         updated[name] = new_text
     return updated, changed
 
@@ -192,6 +199,11 @@ def load_docs() -> dict[str, str]:
     return out
 
 
+#: Whether to correct stale generated values instead of failing. Off by default: the gate runs the
+#: check, so the gate must not edit the tree it is checking.
+FIX = "--fix" in sys.argv[1:]
+
+
 def main() -> int:
     docs = load_docs()
     if not docs:
@@ -233,7 +245,8 @@ def main() -> int:
     }
     docs, rewritten = substitute(docs, values)
     if rewritten:
-        print(f"docs-check: rewrote generated values in {rewritten} file(s)")
+        if FIX:
+            print(f"docs-check: rewrote generated values in {rewritten} file(s)")
 
     # ---- the claims shared across the docs ----------------------------------
     # Structural claims: things that must remain TRUE, not counts that must remain equal.

@@ -18,7 +18,7 @@ but evidence. Run `make judge` yourself to be certain — about 50 seconds, no k
 
 **Where the honest limits are.** This records what the checks OBSERVED. Where a check could pass for a
 trivial reason, it says so. Nothing here claims the agent finds *everything*, or that the corpus is
-representative — the corpus is three fixtures, and saying so is the point.
+representative — the corpus is fourteen fixtures, and saying so is the point.
 
 ---
 

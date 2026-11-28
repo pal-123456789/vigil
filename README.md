@@ -329,7 +329,7 @@ program executes, and each links to the file that enforces it.
 | **Target pinning** | `R-TARGET`, row 6 | A call naming another repo, PR or sha is denied. |
 | **Model-originated writes** | `R-LLM`, row 7 | A remote write proposed by the model is denied, not merely logged. |
 | **Trusted plan** | `R-PLAN`, row 8 | A call must name a step that *declared* that tool. An injected instruction cannot add a step. |
-| **Poisoned arguments** | `R-CANARY`, `R-TAINT` | A canary token in an argument means an injection reached a tool call: deny. |
+| **Poisoned arguments** | `screen_text` signals, then `R-LLM` for model-origin writes | A canary token in an argument is DETECTED and reported as a signal; it does not by itself deny anything. What stops an injected instruction from acting is `R-LLM`, which refuses a model-origin write outright. |
 | **Secrets are redacted before hashing** | [`security/redact.py`](src/vigil/security/redact.py) | The trace can be public, and verifying it never needs a secret. |
 | **The kill switch cannot be bypassed** | [`cancel.py`](src/vigil/cancel.py) | Delivery is scheduled with `call_soon_threadsafe`, so a signal cannot tear a trace line mid-write. Pending calls are cancelled, not finished. |
 
@@ -395,14 +395,14 @@ graph TD
 
 | Layer | Modules | Lines |
 |---|---|---:|
-| L0 | `errors`, `models`, `util/{canon,ids,aio}` | 1,257 |
-| L1 | `config`, `protocols`, `events`, `clock`, `cancel`, `budget` | 2,570 |
-| L2 | `forge/{diff,fake}`, `llm/{cassettes,offline}`, `security/*`, `trace/writer` | 1,590 |
-| L3 | `analyzers/*`, `review/compose`, `policy/engine`, `store/*`, `tools/*` | 2,655 |
-| L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
-| L5 | `cli/*` | 253 |
+| L0 | `errors`, `models`, `util/{canon,ids,aio}` | 1,556 |
+| L1 | `config`, `protocols`, `events`, `clock`, `cancel`, `budget` | 2,586 |
+| L2 | `forge/*`, `llm/*`, `sandbox/*`, `trace/*`, `security/*`, `reliability/*` | 5,474 |
+| L3 | `analyzers/*`, `review/*`, `policy/*`, `store/*`, `tools/*`, `verify/*` | 3,799 |
+| L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 2,857 |
+| L5 | `cli`, `trigger`, `monitor`, `eval`, `shadow`, `demo` | 6,005 |
 
-**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,269<!--/V:src_lines--> lines · <!--V:tests-->834<!--/V:tests--> tests · <!--V:test_lines-->11,696<!--/V:test_lines--> test lines**
+**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,278<!--/V:src_lines--> lines · <!--V:tests-->838<!--/V:tests--> tests · <!--V:test_lines-->11,797<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -491,7 +491,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->103<!--/V:modules--> modules, <!--V:src_lines-->22,269<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->103<!--/V:modules--> modules, <!--V:src_lines-->22,278<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -503,7 +503,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->834<!--/V:tests--> tests, <!--V:test_lines-->11,696<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->838<!--/V:tests--> tests, <!--V:test_lines-->11,797<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

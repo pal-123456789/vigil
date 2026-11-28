@@ -51,7 +51,7 @@ The grounding gate keeps a model finding only when the file is in the diff, the 
 claimed, and the **quoted evidence appears in the added lines**. A finding it cannot prove is rejected
 and counted, so the gate's effect is a number rather than an assertion.
 
-**Limit:** the corpus is three fixtures. `2/2` is reported as `100% (2/2, 95% CI 34%-100%)`, because a
+**Limit:** the corpus is fourteen fixtures. `2/2` is reported as `100% (2/2, 95% CI 34%-100%)`, because a
 rate quoted without its interval at this size is a claim the data does not support.
 
 ### 2. "The kill switch actually stops a run"
@@ -157,7 +157,7 @@ Live mode costs money and is **not** reproducible, which is why nothing in the j
 Listed deliberately, because a submission that only volunteers its strengths is asking to be trusted
 rather than checked.
 
-1. **The corpus is three fixtures.** It demonstrates the agent; it does not benchmark it. The intervals
+1. **The corpus is fourteen fixtures.** It demonstrates the agent; it does not benchmark it. The intervals
    say so on every rate.
 2. **No live GitHub forge.** The forge protocol is real, the calls are real, but no request leaves the
    machine. The *model* path is live in Path 3.

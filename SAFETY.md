@@ -50,7 +50,7 @@ def check(self, spec, call, ctx, *, args=None) -> PolicyDecision:
     return _dec("DENY", "R-DEFAULT", "no rule matched", evaluated)   # ← the fall-through
 ```
 
-Consequence worth stating: **a partial policy table is safe.** Rows 10 and 14–38 are not
+Consequence worth stating: **a partial policy table is safe.** Rows 14–27 and 32–38 are not
 implemented; their absence can only deny.
 
 ### 1.2 Destructive actions are absent, not merely restricted
@@ -74,7 +74,7 @@ graph TD
     C -- yes --> E{"policy table"}
     E -- "R-MERGE / R-FORBIDDEN" --> D3["DENY"]
     E -- "R-PHASE / R-TARGET / R-PLAN" --> D4["DENY"]
-    E -- "R-CANARY / R-TAINT" --> D5["DENY"]
+    E -- "canary signal, R-LLM" --> D5["DENY (model-origin writes)"]
     E -- "R-REVIEW-EVENT / R-REVIEW-ONCE / R-REVIEW-SIZE" --> D5b["DENY"]
     E -- "R-REVIEW / R-READ / R-EXEC" --> F{"no rule matched?"}
     F -- yes --> D6["DENY · R-DEFAULT"]
@@ -112,7 +112,7 @@ engine's `order` field, and it is strictly ascending: the review rules evaluate 
 `R-REPEAT` and **before** `R-READ`. That placement is deliberate — a write must be judged before the
 generic read-only `ALLOW` can wave it through.
 
-**3 ALLOW · 9 DENY · 12 total.** Rows 10 and 14-38 are not implemented; the fall-through refuses
+**4 ALLOW · 12 DENY · 16 total.** Rows 14–27 and 32–38 are not implemented (the review rows 28–31 are); the fall-through refuses
 anything they would have covered.
 
 ### 1.4 Every refusal is explained
@@ -271,12 +271,12 @@ A runaway loop is a safety problem, not a billing one. Every cap is checked **be
 |---|---:|---|
 | Cost per run | `$0.50` | `BudgetExhausted` before the call |
 | Daily spend | `$5.00` | Same |
-| LLM calls | 40 | Same |
-| Tool calls | 120 | Same |
+| LLM calls | 30 | Same |
+| Tool calls | 80 | Same |
 | Wall clock | 600 s | Soft stop → `SUMMARIZE` |
 | Sandbox seconds | 300 s | Same |
-| Comments per review | 25 | Overflow moves to the summary |
-| Pushes | 1 | Refused beyond |
+| Comments per review | 12 | Overflow moves to the summary (25 is the compose ceiling) |
+| Pushes | 0 | There is no push path at all, so nothing can be refused |
 
 Repository configuration may **lower** these caps and may **add** to the protected-path list. It may
 never raise a cap or remove a floor — that is enforced in code, not documented as a convention.

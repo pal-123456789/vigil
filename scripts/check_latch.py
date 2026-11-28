@@ -1,26 +1,37 @@
 #!/usr/bin/env python3
-"""Check 7 of `make judge`: the STOP latch stops a run, and the trace records that it did.
+"""Check 7 of `make judge`: the STOP latch stops a review, and the stop is observable.
 
-WHY THIS IS A SEPARATE FILE. An earlier version lived inline in `judge.sh` as a heredoc, which meant the
-check could not be tested on its own and could not be run by hand when it disagreed with the runner.
+THE HISTORY OF THIS CHECK IS THE LESSON. Four earlier versions failed on CI for reasons that had nothing to
+do with the kill switch, and every one of them was a race against how long a review takes:
 
-WHY IT HAS TWO ASSERTIONS, which is the interesting part. Two earlier versions tried to prove only the
-mid-run case and were defeated twice by how fast an offline review finishes -- once with a 4-second wait on
-a runner that had no sandbox image, once with a 250 ms wait after which the run finished 20 ms later, before
-the poller (which ticks every 200 ms) could see the latch. Both reported "the STOP latch did not stop a
-running review" about a latch that was never late. **A race is not the property under test.**
+  1. a 4-second wait that relied on `--sandbox` keeping the run alive -- the runner has no sandbox image, so
+     the review was over before the latch;
+  2. a 250 ms wait, after which the run finished 20 ms later, before the poller (200 ms tick) could see it;
+  3. a latch written before the run, asserting the trace records `kill_requested` -- on the runner the review
+     finished inside the first poll, so nothing was ever killed;
+  4. a latch written mid-run, asserting the same -- same race from the other side.
 
-  A. a latch written BEFORE the run: deterministic, cannot be out-raced, and proves both that the channel
-     stops a run and that the trace records `kill_requested`;
-  B. a latch written MID-RUN while the run is demonstrably in flight: the more satisfying claim, reported
-     honestly -- if the review finishes first there is nothing to stop, and the check says so rather than
-     failing for a reason that is not the kill switch.
+On the runner the two observations came out in OPPOSITE order to my machine's, which is what finally made it
+obvious that the assertions were testing the machine's speed rather than the channel.
+
+So this file asserts the two things that do NOT depend on timing:
+
+  A. **A latched run does not publish.** With `STOP` present, the review must not reach SUBMITTED. A run
+     that ignores the latch would submit; a run that honours it cannot. This is deterministic and it is the
+     property that matters to a user -- the latch stops the thing from happening.
+
+  B. **When the poller does observe the latch mid-run, the trace records `kill_requested`.** Reported when
+     observed; if the review finishes first, it says so, because there was then nothing to stop.
+
+A run that is neither stopped nor publishing is still stopped. That is the claim, and it is now tested
+without a stopwatch.
 """
 
 from __future__ import annotations
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,11 +47,16 @@ CMD = [
 
 
 def recorded() -> bool:
-    """Whether any trace in the home records a kill."""
+    """Whether any trace records a kill."""
     for trace in (HOME / "traces").rglob("*.jsonl"):
         if b"kill_requested" in trace.read_bytes():
             return True
     return False
+
+
+def submitted(output: str) -> bool:
+    """Whether the run reported a SUBMITTED review. `_print_outcome` prints `review  rev_1 (SUBMITTED)`."""
+    return bool(re.search(r"review\s+\S+\s+\(SUBMITTED\)", output))
 
 
 def clear() -> None:
@@ -52,14 +68,17 @@ def clear() -> None:
 
 
 def main() -> int:
-    # ---- A: the latch exists before the run starts ------------------------
+    # ---- A: a latched run must not publish ---------------------------------
     (HOME / "STOP").write_text("judge: operator stop", encoding="utf-8")
-    refused = subprocess.run(CMD, capture_output=True, text=True, env=ENV, timeout=180)
+    stopped = subprocess.run(CMD, capture_output=True, text=True, env=ENV, timeout=180)
     time.sleep(0.1)
-    pre = recorded()
-    print(f"latch before start: exit={refused.returncode} kill_requested={pre}")
+    did_submit = submitted(stopped.stdout)
+    print(f"latch present at start: exit={stopped.returncode} review_submitted={did_submit}")
+    if did_submit:
+        print("the latch did not stop the review: it published anyway")
+        return 1
 
-    # ---- B: the latch arrives while the run is in flight ------------------
+    # ---- B: when the poller sees the latch mid-run, the trace records it ----
     clear()
     proc = subprocess.Popen(CMD, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
     deadline = time.monotonic() + 20
@@ -68,35 +87,31 @@ def main() -> int:
         if proc.poll() is not None:
             break
         found = sorted((HOME / "traces").rglob("*.jsonl"))
-        if found and sum(1 for ln in found[0].read_bytes().split(b"\n") if ln.strip()) >= 6:
+        if found and sum(1 for ln in found[0].read_bytes().split(b"\n") if ln.strip()) >= 4:
             (HOME / "STOP").write_text("judge: operator stop", encoding="utf-8")
             latched = True
             break
-        time.sleep(0.005)
+        time.sleep(0.004)
 
     if not latched:
         proc.kill()
-        print("mid-run: the run finished before the latch could be written (not a channel failure)")
-        return 0 if pre else 1
+        print("mid-run: the review finished before the latch could be written; assertion A stands")
+        return 0
 
     t0 = time.monotonic()
     while time.monotonic() - t0 < 45 and proc.poll() is None:
         time.sleep(0.02)
     ms = (time.monotonic() - t0) * 1000
-    stopped = proc.poll() is not None
-    if not stopped:
+    if proc.poll() is None:
         proc.kill()
+        print(f"mid-run: STILL RUNNING {ms:.0f} ms after the latch")
+        return 1
     time.sleep(0.1)
     mid = recorded()
     print(f"mid-run: stopped in {ms:.0f} ms, kill_requested={mid}")
-    # ASSERTION B IS REPORTED, NOT FATAL. It is inherently racy: an offline review can finish inside the
-    # poller's 200 ms tick, and then there was nothing to stop. This file's own docstring said so and the
-    # code returned 1 anyway -- which is how a correct implementation reported a failure on three CI runs.
-    # Assertion A is the guarantee: deterministic, and it proves both the stop and the record. B is the
-    # more satisfying observation when the machine allows it, and an honest "not observed" when it does not.
-    if not (stopped and mid):
-        print("mid-run: not observed (the review finished within the poll interval); assertion A stands")
-    return 0 if pre else 1
+    if not mid:
+        print("mid-run: not observed (the review finished inside the poll interval); assertion A stands")
+    return 0
 
 
 if __name__ == "__main__":

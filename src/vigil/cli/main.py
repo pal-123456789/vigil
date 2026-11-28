@@ -1019,6 +1019,87 @@ def outbox_flush(
     raise typer.Exit(code=0 if result["failed"] == 0 else 1)
 
 
+fixtures_app = typer.Typer(
+    name="fixtures", help="The labelled corpus: list it, and verify its labels.", no_args_is_help=True
+)
+app.add_typer(fixtures_app)
+
+
+@fixtures_app.command("list")
+def fixtures_list(
+    json_out: Annotated[bool, typer.Option("--json", help="print JSON")] = False,
+) -> None:
+    """Every fixture, what it is labelled with, and whether it is a clean control.
+
+    A clean control is a pull request with no defect at all. It is the half of a labelled corpus that
+    measures precision: without one, an agent that reports everything scores perfectly on recall and
+    nothing notices.
+    """
+    from vigil.eval.score import load_expected
+
+    catalogue = load_expected()
+    rows = []
+    for name in sorted(catalogue):
+        entry = catalogue[name]
+        items = list(entry.get("expect") or [])
+        rows.append(
+            {
+                "name": name,
+                "repo": str(entry.get("repo", "")),
+                "pr": int(entry.get("pr", 0) or 0),
+                "expected": len(items),
+                "clean": not items,
+                "note": str(entry.get("note", "")),
+                "rules": sorted({str(i.get("rule_id", "")) for i in items if i.get("rule_id")}),
+            }
+        )
+
+    if json_out:
+        import json as _json
+
+        typer.echo(_json.dumps(rows, indent=2, sort_keys=True))
+        raise typer.Exit(code=0)
+    if not rows:
+        typer.secho("no fixtures found", fg=typer.colors.YELLOW)
+        raise typer.Exit(code=1)
+
+    defects = sum(r["expected"] for r in rows)
+    controls = sum(1 for r in rows if r["clean"])
+    typer.secho(
+        f"{len(rows)} fixture(s): {defects} labelled defect(s), {controls} clean control(s)", bold=True
+    )
+    for row in rows:
+        kind = "clean control" if row["clean"] else ", ".join(row["rules"]) or "labelled"
+        typer.echo(f"  {row['name']:<8} {row['repo']:<16} {kind}")
+    raise typer.Exit(code=0)
+
+
+@fixtures_app.command("verify")
+def fixtures_verify() -> None:
+    """Verify every label against what the analyzers actually detect.
+
+    This is the check that a labelled corpus is only evidence if its labels are TRUE. It runs the real
+    offline pipeline per fixture and asserts each expectation names an ADDED line where a rule fires, and
+    that a clean control really produces nothing.
+    """
+    import subprocess as _subprocess
+    import sys as _sys
+
+    script = Path(__file__).resolve().parents[3] / "scripts" / "check_fixtures.py"
+    if not script.exists():
+        _fail(VigilError(f"the checker is missing: {script}"))
+    result = _subprocess.run(  # noqa: S603 - a fixed argv, no shell, no user input
+        [_sys.executable, str(script)], check=False, capture_output=True, text=True
+    )
+    typer.echo(result.stdout.rstrip())
+    if result.stderr.strip():
+        typer.secho(result.stderr.rstrip(), fg=typer.colors.RED, err=True)
+    if result.returncode != 0:
+        typer.secho("\nlabels are wrong -- see above", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+    raise typer.Exit(code=0)
+
+
 @app.command("eval")
 def eval_cmd(
     fixture: Annotated[str | None, typer.Option(help="evaluate only this fixture")] = None,

@@ -70,6 +70,8 @@ sealed      yes
 | `vigil monitor` | Mission Control: live phases, tool calls, cost, and the kill buttons |
 | `vigil kill --all` | Stop every running run now, from the CLI |
 | `vigil eval` | The evaluation harness: precision/recall with Wilson intervals, and the ablation table |
+| `vigil fixtures list` | The labelled corpus: what each fixture is labelled with, and which are clean controls |
+| `vigil fixtures verify` | Check that every label names a real rule on a real added line |
 | `vigil score` | Score the bundled corpus against its labels (the number behind "is it useful") |
 | `vigil watch` | The autonomous trigger: poll a forge and review each new push, unattended |
 | `vigil run --shadow` | Compose the exact review and write **nothing** — a preview a reviewer can diff |
@@ -400,7 +402,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,090<!--/V:src_lines--> lines · <!--V:tests-->813<!--/V:tests--> tests · <!--V:test_lines-->11,329<!--/V:test_lines--> test lines**
+**<!--V:modules-->103<!--/V:modules--> modules · <!--V:src_lines-->22,171<!--/V:src_lines--> lines · <!--V:tests-->813<!--/V:tests--> tests · <!--V:test_lines-->11,329<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -489,7 +491,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->103<!--/V:modules--> modules, <!--V:src_lines-->22,090<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->103<!--/V:modules--> modules, <!--V:src_lines-->22,171<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail

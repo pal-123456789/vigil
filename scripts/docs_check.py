@@ -92,6 +92,7 @@ REQUIRED_CAPABILITIES: tuple[tuple[str, str], ...] = (
     ("outbox", "README.md"),
     ("outbox", "SAFETY.md"),
     ("vigil demo check", "README.md"),
+    ("vigil fixtures", "README.md"),
     ("JUDGE.md", "README.md"),
     ("idempotency", "README.md"),
 )

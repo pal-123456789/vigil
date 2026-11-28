@@ -75,6 +75,7 @@ sealed      yes
 | `vigil run --shadow` | Compose the exact review and write **nothing** — a preview a reviewer can diff |
 | `vigil clear-latch` | Remove the `STOP` latch, so new runs are allowed again |
 | `vigil version` | Print the version |
+| `vigil demo verify-take <trace>` | Check that a recorded take shows what its narration claims |
 
 ### Verified from a clean clone
 
@@ -139,6 +140,23 @@ hidden in a trace.
 One policy decision is worth knowing: a review that FAILS still marks the head as seen, so a broken
 dependency is not hammered every interval — the failure stays visible as an event and in `stats()`. A new
 push is still reviewed.
+
+## 🎬 A video you can check
+
+A screen recording is easy to stage and impossible to audit, so the demo is checkable too:
+
+```bash
+uv run vigil demo verify-take traces/hero.jsonl --beat hero     # KEEP
+```
+
+It examines the **sealed trace of the run that was filmed** for the events the beat requires — a review
+submitted exactly once, findings present, no merge executed — and then **recomputes the hash chain**. A
+take cannot pass by containing the right event names in a file someone edited: a single altered byte
+fails it, and a truncated take is rejected because it is no longer sealed.
+
+The output also lists, explicitly, the plan's beat rules that **do not apply** to this build (pushing,
+autofix, per-side test runs) rather than asserting rules that could never pass. A verification tool that
+checks things the system cannot do produces confidence backed by nothing.
 
 ## 💥 What happens when something breaks
 
@@ -324,7 +342,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->98<!--/V:modules--> modules · <!--V:src_lines-->20,397<!--/V:src_lines--> lines · <!--V:tests-->665<!--/V:tests--> tests · <!--V:test_lines-->9,708<!--/V:test_lines--> test lines**
+**<!--V:modules-->100<!--/V:modules--> modules · <!--V:src_lines-->20,790<!--/V:src_lines--> lines · <!--V:tests-->688<!--/V:tests--> tests · <!--V:test_lines-->10,020<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -407,9 +425,13 @@ vigil/
 ├── SAFETY.md            every guardrail and where it is enforced
 ├── EVAL.md              measured results, with the commands
 ├── NEARMISS.md          the defects found while building this
+├── docs/JUDGE.md        three ways to check it yourself, with the commands
+├── docs/COMPARISON.md   how this differs from the obvious approaches
+├── docs/demo/           the shot list and the video captions
+├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->98<!--/V:modules--> modules, <!--V:src_lines-->20,397<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->100<!--/V:modules--> modules, <!--V:src_lines-->20,790<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -421,7 +443,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->665<!--/V:tests--> tests, <!--V:test_lines-->9,708<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->688<!--/V:tests--> tests, <!--V:test_lines-->10,020<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

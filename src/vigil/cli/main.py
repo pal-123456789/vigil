@@ -680,6 +680,76 @@ def watch(
     raise typer.Exit(code=0)
 
 
+demo_app = typer.Typer(
+    name="demo", help="Verify a recorded take against its sealed trace.", no_args_is_help=True
+)
+app.add_typer(demo_app)
+
+
+@demo_app.command("verify-take")
+def demo_verify_take(
+    trace: Annotated[Path, typer.Argument(help="the sealed trace of the run that was filmed")],
+    beat: Annotated[str, typer.Option(help="hero | kill | refusal")] = "hero",
+    json_out: Annotated[bool, typer.Option("--json", help="print the report as JSON")] = False,
+    out: Annotated[Path | None, typer.Option(help="write the report here")] = None,
+) -> None:
+    """Check that a take shows what its narration claims.
+
+    A screen recording is easy to stage and impossible to audit. This examines the SEALED TRACE of the
+    run that was filmed for the events the beat requires, and recomputes the hash chain, so a take
+    cannot pass by containing the right event names in a forged file.
+
+    Exit 0 only when the take is a KEEP. Beats that reference capabilities this build does not have
+    (pushing, autofix) are listed as not-applicable rather than asserted, because a rule that can never
+    pass produces confidence backed by nothing.
+    """
+    from vigil.demo.verify_take import BEATS, verify_take
+
+    if beat not in BEATS:
+        _fail(VigilError(f"unknown beat {beat!r}; choose from {', '.join(sorted(BEATS))}"))
+    if not Path(trace).exists():
+        _fail(VigilError(f"no trace at {trace}"))
+    try:
+        report = verify_take(Path(trace), beat=beat)
+    except Exception as exc:  # noqa: BLE001 - a bad trace is a rejected take, not a traceback
+        _fail(VigilError(f"the take could not be verified: {type(exc).__name__}: {exc}"))
+
+    if json_out:
+        import json as _json
+
+        typer.echo(
+            _json.dumps(
+                {
+                    "beat": report.beat,
+                    "trace": report.trace,
+                    "keep": report.keep,
+                    "chain_ok": report.chain_ok,
+                    "sealed": report.sealed,
+                    "events": report.events,
+                    "rules": [{"id": r, "pass": ok, "checks": why} for r, ok, why in report.results],
+                    "failed": [{"id": r, "why": why} for r, why in report.failed],
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    else:
+        typer.echo(report.render())
+    if out is not None:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(report.render(), encoding="utf-8")
+        typer.secho(f"\nwrote {out}", fg=typer.colors.CYAN)
+
+    if not report.keep:
+        typer.secho(
+            f"\nREJECT: {len(report.failed)} rule(s) failed — the take does not show this beat",
+            fg=typer.colors.RED,
+        )
+        raise typer.Exit(code=1)
+    typer.secho("\nKEEP", fg=typer.colors.GREEN, bold=True)
+    raise typer.Exit(code=0)
+
+
 @app.command("eval")
 def eval_cmd(
     fixture: Annotated[str | None, typer.Option(help="evaluate only this fixture")] = None,

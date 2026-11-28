@@ -20,6 +20,7 @@ JSONL, one item per line, so a torn final line costs at most one item and the fi
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -94,8 +95,31 @@ class Outbox:
         losing anything, which is exactly the situation this class exists for.
         """
         stamp = float(now if now is not None else time.monotonic())
+
+        # The id is derived from the IDENTITY, not from the clock. Two reasons, both of which were bugs:
+        #
+        #  * a millisecond timestamp collides as soon as two failures land together, and the id is
+        #    user-facing (`vigil outbox list`), so two different reviews became indistinguishable;
+        #  * more seriously, nothing consulted `idem_key` on the way IN, so the same effect could be
+        #    queued twice and flushed twice -- posting the review twice. That is the mirror of the
+        #    failure this class exists to prevent, and the stored key was supposed to stop it but was
+        #    only ever passed to the sender.
+        #
+        # Deriving the id from (run, repo, pr, head, key) makes a duplicate write land on the SAME id,
+        # and the early return below turns it into a no-op. The key is what makes it idempotent; using
+        # it as the identity is what makes the check possible at all.
+        identity = f"{run_id}|{repo}|{int(pr)}|{head_sha}|{idem_key}"
+        derived = "ob_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
+        wanted = item_id or derived
+
+        existing = next((i for i in self.pending() if i.id == wanted), None)
+        if existing is not None:
+            # Already queued. Returning the existing item rather than appending a duplicate is what
+            # makes `write` idempotent, which is what the idem_key promised.
+            return existing
+
         item = OutboxItem(
-            id=item_id or f"ob_{int(stamp * 1000)}",
+            id=wanted,
             run_id=run_id,
             repo=repo,
             pr=int(pr),

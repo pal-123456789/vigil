@@ -73,6 +73,8 @@ class Orchestrator:
         self.dispatcher = dispatcher
         self.watchdog = watchdog
         self._finished = False
+        #: Status tasks in flight, kept referenced so the loop cannot collect them mid-flight.
+        self._status_tasks: set[Any] = set()
         self._summary: Any = None
         self._wd_stop = None
 
@@ -410,9 +412,46 @@ class Orchestrator:
         return summary
 
     def finish_sync(self, status: str, reason: str = "") -> Any:
-        """A synchronous finish, safe to call where awaiting is impossible (hard cancel)."""
+        """A synchronous finish, safe to call where awaiting is impossible (hard cancel).
+
+        It publishes a CONCLUSION before finishing. The async path does that in `drive` by awaiting
+        `_publish_final`, and this path used to publish nothing at all -- so a hard-cancelled run left
+        the commit status on `pending` forever, which this module's own comment calls worse than never
+        publishing one. A badge that says "reviewing" indefinitely is a lie that outlives the process.
+
+        The surface may be async and there is nothing to await here, so it is SCHEDULED when a loop is
+        running and called directly when it is not. Either way the attempt is made: on a hard cancel the
+        process may be about to die, and a scheduled task is still better than silence.
+        """
         if reason:
             self.ctx.reasons(reason)
+        surface = getattr(self.ctx, "status_surface", None)
+        if surface is not None:
+            try:
+                from vigil.forge.checkrun import describe_outcome
+
+                run = describe_outcome(
+                    status=status,
+                    findings=len(self.state.findings),
+                    degraded=list(self.state.degraded_caps),
+                    review_posted=getattr(self.state.review, "state", "") == "SUBMITTED",
+                )
+                result = surface(run)
+                if inspect.isawaitable(result):
+                    try:
+                        loop = asyncio.get_running_loop()
+                    except RuntimeError:
+                        # no loop: nothing can await it, so close it rather than leak the warning
+                        result.close()
+                    else:
+                        # Keep the reference: the loop holds a task WEAKLY, so an unreferenced task
+                        # can be garbage-collected before it runs and the conclusion would never
+                        # publish -- the same bug RUF006 caught in the webhook handler.
+                        task = loop.create_task(result)
+                        self._status_tasks.add(task)
+                        task.add_done_callback(self._status_tasks.discard)
+            except Exception as exc:  # noqa: BLE001 - a badge must never stop a finish
+                self._status_failed(exc)
         return self.finish(status)
 
 

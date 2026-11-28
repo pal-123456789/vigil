@@ -268,7 +268,7 @@ class LLMGateway:
         import time as _time
 
         from vigil.errors import TransientError
-        from vigil.reliability.retry import with_retry
+        from vigil.reliability.retry import is_retryable, with_retry
 
         now = _time.monotonic()
         if not self.breaker.allow(now):
@@ -283,11 +283,26 @@ class LLMGateway:
             )
 
         def on_attempt(attempt: int, error: BaseException | None, delay: float) -> None:
-            """Record every attempt, so the trace shows a retry rather than a slow call."""
+            """Record the attempt, and count it against the breaker ONLY when the dependency is unhealthy.
+
+            This used to record a failure for EVERY error, which produced two availability bugs:
+
+            * a `PermanentError` (a 404 for an unknown model, a 401 for a bad key) opened the breaker.
+              That is a REQUEST problem, not a dependency outage -- and worse, it could never recover:
+              the breaker only closes after a successful probe, and every probe was refused. One bad
+              model name wedged the gateway permanently.
+            * a `Cancelled` raised by the provider -- an in-flight request aborted by a kill -- counted
+              too, so stopping a run could leave the dependency marked unhealthy.
+
+            The predicate is the same one the retry loop uses, deliberately: "would another attempt
+            possibly succeed?" If yes, the dependency is unhealthy and the breaker should know. If no,
+            the call simply failed and the breaker is the wrong instrument.
+            """
             if error is None:
                 self.breaker.record_success(_time.monotonic())
                 return
-            self.breaker.record_failure(_time.monotonic())
+            if is_retryable(error, self.retry_policy):
+                self.breaker.record_failure(_time.monotonic())
             try:
                 self.retry_events.append(
                     {"attempt": attempt, "error": type(error).__name__, "delay_s": delay}

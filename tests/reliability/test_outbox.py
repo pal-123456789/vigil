@@ -230,3 +230,113 @@ def test_the_item_has_no_exhausted_property() -> None:
     """The threshold belongs to the Outbox; an item accessor would have to hardcode the default and could
     disagree with the thing that actually decides."""
     assert not hasattr(OutboxItem, "exhausted")
+
+
+# --------------------------------------------------------------------------- #
+# identity and idempotent write
+# --------------------------------------------------------------------------- #
+def test_two_writes_in_the_same_millisecond_get_different_ids(tmp_path: Path) -> None:
+    """The id used to be derived from the clock, so a burst of failures produced identical ids.
+
+    The id is user-facing -- `vigil outbox list` prints it -- so two different reviews became
+    indistinguishable, and anything keyed on the id saw one item where there were two.
+    """
+    box = Outbox(tmp_path)
+    a = box.write(
+        run_id="r1", repo="fake/fx03", pr=1, head_sha="a" * 40, summary_md="one", idem_key="k1", now=1000.0005
+    )
+    b = box.write(
+        run_id="r2", repo="fake/fx03", pr=2, head_sha="a" * 40, summary_md="two", idem_key="k2", now=1000.0005
+    )
+    assert a.id != b.id, "two distinct effects must not share an id"
+    assert len(box.pending()) == 2
+
+
+def test_the_same_effect_is_queued_only_once(tmp_path: Path) -> None:
+    """THE defect this guards: the outbox stored the idempotency key but never consulted it on the way in,
+    so the same review could be queued twice and flushed twice -- posted twice. That is the mirror of
+    losing a write, and the key was there precisely to prevent it.
+    """
+    box = Outbox(tmp_path)
+    first = box.write(
+        run_id="r_1",
+        repo="fake/fx03",
+        pr=3,
+        head_sha="a" * 40,
+        summary_md="review",
+        idem_key="same-effect",
+        now=1000.0,
+    )
+    second = box.write(
+        run_id="r_1",
+        repo="fake/fx03",
+        pr=3,
+        head_sha="a" * 40,
+        summary_md="review",
+        idem_key="same-effect",
+        now=1001.0,
+    )
+
+    assert first.id == second.id, "the same identity must produce the same id"
+    assert len(box.pending()) == 1, "a duplicate write must not queue a second copy"
+
+    sent: list[str] = []
+
+    async def send(item: OutboxItem) -> None:
+        sent.append(item.idem_key)
+
+    import asyncio
+
+    asyncio.run(box.flush(send))
+    assert sent == ["same-effect"], "the effect must be sent exactly once"
+
+
+def test_a_different_head_is_a_different_effect(tmp_path: Path) -> None:
+    """Re-reviewing a new push is legitimate, so the head is part of the identity."""
+    box = Outbox(tmp_path)
+    box.write(
+        run_id="r_1", repo="fake/fx03", pr=3, head_sha="a" * 40, summary_md="x", idem_key="k", now=1000.0
+    )
+    box.write(
+        run_id="r_1", repo="fake/fx03", pr=3, head_sha="b" * 40, summary_md="x", idem_key="k", now=1001.0
+    )
+    assert len(box.pending()) == 2
+
+
+def test_a_different_pr_is_a_different_effect(tmp_path: Path) -> None:
+    box = Outbox(tmp_path)
+    box.write(
+        run_id="r_1", repo="fake/fx03", pr=1, head_sha="a" * 40, summary_md="x", idem_key="k", now=1000.0
+    )
+    box.write(
+        run_id="r_1", repo="fake/fx03", pr=2, head_sha="a" * 40, summary_md="x", idem_key="k", now=1001.0
+    )
+    assert len(box.pending()) == 2
+
+
+def test_an_explicit_item_id_is_still_honoured(tmp_path: Path) -> None:
+    """The caller may supply its own id; the derived one is a default, not a mandate."""
+    box = Outbox(tmp_path)
+    item = box.write(
+        run_id="r",
+        repo="fake/fx03",
+        pr=1,
+        head_sha="a" * 40,
+        summary_md="x",
+        idem_key="k",
+        item_id="my-own-id",
+        now=1.0,
+    )
+    assert item.id == "my-own-id"
+
+
+def test_the_derived_id_is_stable_across_calls(tmp_path: Path) -> None:
+    """So a flush in a later process can recognise an item it already has."""
+    box = Outbox(tmp_path)
+    a = box.write(
+        run_id="r", repo="fake/fx03", pr=1, head_sha="a" * 40, summary_md="x", idem_key="k", now=1.0
+    )
+    same = Outbox(tmp_path).write(
+        run_id="r", repo="fake/fx03", pr=1, head_sha="a" * 40, summary_md="x", idem_key="k", now=99.0
+    )
+    assert a.id == same.id

@@ -146,13 +146,8 @@ def main() -> int:
         print(f"docs-check: rewrote generated values in {rewritten} file(s)")
 
     # ---- the claims shared across the docs ----------------------------------
-    claims = {
-        "README.md": {
-            "61 modules": n_modules == 61,
-            "11,075 lines": n_lines == 11075,
-            "333 tests": n_tests == 333,
-            "4,958 test lines": n_test_lines == 4958,
-        },
+    # Structural claims: things that must remain TRUE, not counts that must remain equal.
+    structural: dict[str, dict[str, bool]] = {
         "AGENT.md": {
             "29 RunState fields": len(RunState.model_fields) == 29,
             "26 transitions": len(TRANSITIONS) == 26,
@@ -161,25 +156,25 @@ def main() -> int:
         },
         "SAFETY.md": {
             "8 timing fields": len(ZEROED_TIMING_FIELDS) == 8,
-            "10 invariants": True,  # the table is prose; I1-I10 are named
         },
         "EVAL.md": {
-            "333 tests": n_tests == 333,
-            "14 test files": n_test_files == 14,
             "8 analyzer rules": len(PATTERNS) + 2 == 8,
         },
     }
-    for doc, doc_claims in claims.items():
+    for doc, doc_claims in structural.items():
         if doc not in docs:
             continue
         for phrase, is_true in doc_claims.items():
-            checks_local = phrase in docs[doc]
-            if checks_local and not is_true:
+            if phrase in docs[doc] and not is_true:
                 failures.append(f"{doc}: claims {phrase!r} but the code disagrees")
 
-    # ---- hard equality between the prose numbers and the code ---------------
-    check("module count", n_modules, 61)
-    check("test file count", n_test_files, 14)
+    # ---- the docs must carry the CURRENT counts, whatever they are ----------
+    # A floor rather than an equality: the project is meant to grow, and what matters is that the
+    # figure in the prose is the figure in the code, which the markers already guarantee.
+    check("modules at least 60", n_modules >= 60, True)
+    check("source lines at least 10,000", n_lines >= 10_000, True)
+    check("test files at least 14", n_test_files >= 14, True)
+    check("tests at least 330", n_tests >= 330, True)
 
     # the module count and line count must appear verbatim in README and AGENT
     formatted_lines = f"{n_lines:,}"

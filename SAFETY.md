@@ -18,8 +18,8 @@
 | Bonus | Status | Where |
 |---|---|---|
 | **Guardrails** — irreversible actions blocked in code | ✅ **implemented** | `policy/engine.py`, `dispatch.py` |
-| **Live Monitoring** — a real-time view of what and why | 🟡 event bus implemented, viewer not built | `events.py` (54 kinds), `trace/writer.py` |
-| **Kill Switch** — one action stops everything, pending calls cancelled | ✅ **core implemented and tested**; HTTP route not built | `cancel.py`, `util/aio.py` |
+| **Live Monitoring** — a real-time view of what and why | ✅ **implemented** | `monitor/{bus,server}.py`, `events.py` (54 kinds) |
+| **Kill Switch** — one action stops everything, pending calls cancelled | ✅ **implemented** | `cancel.py`, `util/aio.py`, `monitor/{auth,channels,server}.py` |
 | **Audit Trail** — enough detail to reconstruct and replay | ✅ **implemented** | `trace/writer.py`, `security/seal.py` |
 
 ---

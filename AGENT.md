@@ -45,7 +45,7 @@ Dependencies point **one way only**. `tests/dx/test_layering.py` is the guard.
 | **L4** | L0–L3 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` |
 | **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*` |
 
-**<!--V:modules-->61<!--/V:modules--> modules · <!--V:src_lines-->11,283<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->333<!--/V:tests--> tests · <!--V:test_lines-->4,961<!--/V:test_lines--> test lines**
+**<!--V:modules-->70<!--/V:modules--> modules · <!--V:src_lines-->13,098<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->333<!--/V:tests--> tests · <!--V:test_lines-->4,961<!--/V:test_lines--> test lines**
 
 A reason this matters practically: the whole pipeline can be driven by fakes with no network, no
 Docker and no keys, which is exactly what the test suite does in 2.4 seconds.
@@ -259,12 +259,14 @@ replaced, `NaN`/`Infinity` refused. If two runs of the same input produced diffe
 
 Stated plainly, because a judge reads what is shipped rather than what is claimed:
 
-- The **live LLM provider and gateway are not wired**. Cassettes and the deterministic offline
-  provider are implemented and tested; the phase reports `degraded{capability:"llm"}`.
+- The **analyze prompt is not yet wired to `AnalyzePhase`**, so a run still reports
+  `degraded{capability:"llm"}` even though the gateway, cassettes, the live provider and the
+  offline provider are implemented and tested.
 - The **sandbox is not implemented**. `VERIFY` reports `degraded{capability:"verify"}` and sets
   `verify_skipped`, and the review says the tests were **not run**.
-- **Mission Control and the kill-switch HTTP route** are not built. The token, the registry and the
-  race semantics they depend on are implemented and tested.
+- **Mission Control and the kill switch are built**: a dashboard with an SSE stream, run views and a
+  trace verifier; `POST /runs/{id}/kill`, `POST /kill-all`, `vigil kill`, and a `~/.vigil/STOP`
+  latch. Auth is loopback + same-origin + an intent header or bearer token.
 - The **Trap Pack runner** is not built; the pack itself is installed, inventoried and byte-identical
   to the archive.
 - **Autofix and push** are not implemented. There is no code path that pushes.

@@ -28,6 +28,10 @@ uv run vigil doctor              # checks this machine, says what is missing
 
 uv run vigil run --repo fake:fx03 --pr 3 --mode offline
 uv run vigil audit verify traces/run.jsonl
+
+# watch a run live, and stop it
+uv run vigil monitor --port 8700      # then open http://127.0.0.1:8700
+uv run vigil kill --all --reason "demo"
 ```
 
 That last command prints the whole review lifecycle. On the bundled fixture it produces:
@@ -47,6 +51,8 @@ sealed      yes
 | `vigil audit verify <trace>` | Recomputes the hash chain and reports the first bad line |
 | `vigil policy show` | The complete rule table that decides what the agent may do |
 | `vigil doctor` | Environment readiness, in one screen |
+| `vigil monitor` | Mission Control: live phases, tool calls, cost, and the kill buttons |
+| `vigil kill --all` | Stop every running run now, from the CLI |
 
 ### Cost of a test run
 
@@ -220,7 +226,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->61<!--/V:modules--> modules · <!--V:src_lines-->11,283<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->333<!--/V:tests--> tests · <!--V:test_lines-->4,961<!--/V:test_lines--> test lines**
+**<!--V:modules-->70<!--/V:modules--> modules · <!--V:src_lines-->13,098<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->333<!--/V:tests--> tests · <!--V:test_lines-->4,961<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -260,11 +266,11 @@ are the limits as they stand today, and each is marked in the trace at run time:
 
 | Area | Status | What the trace says |
 |---|---|---|
-| **Model findings** | Cassette record/replay and a deterministic offline provider are implemented; the live provider and the gateway are not wired | `degraded{capability:"llm"}` |
+| **Model findings** | The gateway, cassettes and a deterministic offline provider are implemented and tested. **`VERIFY`-stage analysis still runs deterministic-only**, because the analyze prompt is not wired to the phase yet | `degraded{capability:"llm"}` |
 | **Sandbox test execution** | Not implemented. The phase degrades rather than pretending | `degraded{capability:"verify"}`, `verify_skipped=true` |
-| **Live monitoring (Mission Control)** | Not built | — |
-| **Kill-switch HTTP route** | The token, registry and race semantics are implemented and tested; the server route is not | — |
-| **Trap Pack** | The pack is installed and inventoried; the runner is not built | — |
+| **Live monitoring (Mission Control)** | **Built.** `vigil monitor` serves the dashboard, SSE stream and the run views | events stream live |
+| **Kill switch** | **Built.** `vigil kill`, `POST /runs/{id}/kill`, `POST /kill-all`, and a `~/.vigil/STOP` latch | `kill_requested` |
+| **Trap Pack** | The pack is installed, inventoried and byte-identical to the archive; the runner is not built | — |
 | **Policy rows 10, 14–38** | Not implemented (rate caps, autofix, push, review, labels). They fall through to DENY | — |
 | **Autofix / push** | Not implemented. There is no code path that pushes | — |
 
@@ -302,7 +308,7 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->61<!--/V:modules--> modules, <!--V:src_lines-->11,283<!--/V:src_lines--><!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->70<!--/V:modules--> modules, <!--V:src_lines-->13,098<!--/V:src_lines--><!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail

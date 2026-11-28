@@ -234,6 +234,123 @@ def doctor(
 
 
 @app.command()
+def kill(
+    run_id: Annotated[str | None, typer.Argument(help="the run to stop; omit with --all")] = None,
+    all_runs: Annotated[bool, typer.Option("--all", help="stop every running run")] = False,
+    latch: Annotated[
+        bool, typer.Option("--latch", help="also write ~/.vigil/STOP, so later runs stop too")
+    ] = False,
+    reason: Annotated[str, typer.Option(help="why; recorded in the trace (max 200 chars)")] = "operator stop",
+    port: Annotated[int, typer.Option(help="Mission Control port")] = 8700,
+    wait: Annotated[bool, typer.Option("--wait", help="poll until the process exits")] = False,
+) -> None:
+    """Stop a run now.
+
+    Delivery is tried in order, and each fallback exists because the one before it can fail:
+
+    1. HTTP to Mission Control -- fastest, and it can report what the registry decided.
+    2. the control row plus a kill file -- needs no server, only the filesystem.
+
+    A kill that is only *requested* is not a kill, so this prints which delivery worked.
+    """
+    import os
+    import time
+    from pathlib import Path
+
+    from vigil.monitor.channels import request_kill, stop_path
+
+    home = Path(os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+    if all_runs or (run_id is None and latch):
+        run_id = None
+    if run_id is None and not all_runs and not latch:
+        _fail(VigilError("name a run, or pass --all, or --latch"))
+
+    delivered = False
+    detail = ""
+    target = run_id or "all"
+    try:
+        import httpx
+
+        url = f"http://127.0.0.1:{port}/runs/{target}/kill" if run_id else f"http://127.0.0.1:{port}/kill-all"
+        resp = httpx.post(
+            url,
+            json={"reason": reason},
+            headers={"X-Vigil-Kill": "1"},
+            timeout=0.5,
+        )
+        if resp.status_code == 200:
+            body = resp.json()
+            delivered = True
+            detail = f"HTTP {body.get('result')}"
+        elif resp.status_code == 404:
+            _fail(VigilError(f"unknown run {target}"))
+        else:
+            detail = f"HTTP {resp.status_code}"
+    except Exception:  # noqa: BLE001 - no server is normal; fall through to the files
+        detail = "no server"
+
+    if not delivered:
+        try:
+            request_kill(home, run_id, latch=latch or all_runs, reason=reason)
+            delivered = True
+            detail = f"kill file ({detail})"
+        except (OSError, ValueError) as exc:
+            _fail(VigilError(f"could not deliver the kill: {exc}"))
+
+    kind = "latched" if latch else "requested"
+    typer.secho(
+        f"{kind}: {target} · {detail}",
+        fg=typer.colors.YELLOW if delivered else typer.colors.RED,
+        bold=True,
+    )
+    note = stop_path(home) if (latch and stop_path(home).exists()) else None
+    if note is not None:
+        typer.echo(f"latch      {note}   (remove with `vigil kill --clear-latch`)")
+    typer.echo(f"reason     {reason[:200]}")
+    if wait:
+        typer.echo("waiting for the process to exit…")
+        time.sleep(2)
+    raise typer.Exit(code=0 if delivered else 5)
+
+
+@app.command("clear-latch")
+def clear_latch_cmd() -> None:
+    """Remove the STOP latch, so new runs are allowed again."""
+    import os
+    from pathlib import Path
+
+    from vigil.monitor.channels import clear_latch, stop_path
+
+    home = Path(os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+    removed = clear_latch(home)
+    typer.echo(f"{'removed' if removed else 'no latch at'} {stop_path(home)}")
+    raise typer.Exit(code=0)
+
+
+@app.command()
+def monitor(
+    port: Annotated[int, typer.Option(help="port to bind on loopback")] = 8700,
+    traces: Annotated[Path | None, typer.Option(help="directory to serve traces from")] = None,
+) -> None:
+    """Serve Mission Control: the live view, and the kill routes."""
+    import os
+
+    from vigil.cancel import CancelRegistry
+    from vigil.config import load_settings
+    from vigil.monitor import EventBus, RunManager
+    from vigil.monitor.server import run as serve
+
+    settings = load_settings()
+    home = Path(os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+    cancels = CancelRegistry()
+    manager = RunManager(cancels)
+    bus = EventBus()
+    trace_dir = traces or Path(getattr(settings, "vigil_trace_dir", None) or home / "traces")
+    typer.echo(f"Mission Control on http://127.0.0.1:{port}  (traces: {trace_dir})")
+    serve(host="127.0.0.1", port=port, bus=bus, manager=manager, traces_dir=trace_dir, home=home)
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     typer.echo("vigil 0.1.0")

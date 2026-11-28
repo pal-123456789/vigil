@@ -1,0 +1,48 @@
+name: Deploy the showcase site
+
+# Publishes site/ to GitHub Pages. Uses an Actions artifact rather than a branch folder, because Pages
+# only accepts `/` or `/docs` as a source path and the site deliberately lives in `site/` -- separate
+# from the markdown documentation in `docs/`, so Jekyll never processes our .md files.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+
+      - name: Refuse to publish a site whose chain does not verify
+        # The centrepiece is that a visitor's browser recomputes a real hash chain. If the shipped data
+        # cannot reproduce it, the page is theatre -- so the deploy fails rather than publishing a lie.
+        run: node site/verify_chain.mjs
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

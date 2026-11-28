@@ -161,13 +161,50 @@ class ScoreReport:
 
 
 def load_expected(root: Path | None = None) -> dict[str, dict[str, Any]]:
-    """Read the ground truth, keyed by fixture name."""
+    """Read the ground truth, keyed by fixture name.
+
+    Two sources, deliberately:
+
+    * ``fixtures/expected.json`` -- the original shared catalogue;
+    * ``fixtures/<name>/expected.json`` -- a PER-FIXTURE fragment.
+
+    The fragment exists so that adding a fixture is a self-contained change. Growing the corpus used to
+    mean editing one shared file, which is exactly the kind of edit two people cannot make at once: every
+    addition rewrote the same array, so concurrent work collided and a bad merge silently dropped a
+    fixture from the catalogue while its directory still existed. A fixture now owns its own ground truth
+    next to its own diff.
+
+    A fragment wins over the shared entry for the same name, because the fragment sits beside the fixture
+    it describes and is the more specific statement. That is stated rather than left to file order.
+    """
     base = Path(root) if root is not None else Path(__file__).resolve().parents[3]
+    out: dict[str, dict[str, Any]] = {}
+
     path = base / EXPECTED_REL
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {str(f["name"]): f for f in data.get("fixtures", [])}
+    if path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for entry in data.get("fixtures", []):
+            name = str(entry.get("name", ""))
+            if name:
+                out[name] = entry
+
+    fixtures_dir = base / "fixtures"
+    if fixtures_dir.is_dir():
+        for fragment in sorted(fixtures_dir.glob("*/expected.json")):
+            try:
+                payload = json.loads(fragment.read_text(encoding="utf-8"))
+            except ValueError:
+                # A malformed fragment must not take the whole corpus down: the other fixtures still
+                # score, and the broken one simply has no labels rather than the run crashing.
+                continue
+            entries = payload if isinstance(payload, list) else [payload]
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                name = str(entry.get("name", ""))
+                if name:
+                    out[name] = entry
+    return out
 
 
 def score_findings(

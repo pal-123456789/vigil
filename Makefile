@@ -33,7 +33,7 @@ docs-check: ## verify the numbers in the docs match the code
 	uv run python scripts/docs_check.py
 
 .PHONY: gate
-gate: lint type test docs-check ## everything CI runs (no Docker needed)
+gate: lint type test fixtures-check docs-check ## everything CI runs (no Docker needed)
 
 .PHONY: sandbox-image
 sandbox-image: ## build the hardened sandbox image
@@ -53,3 +53,7 @@ eval: ## the full evaluation with the ablation table, into EVAL-results.md
 
 eval-quick: ## the evaluation without ablations (about a second)
 	uv run vigil eval --no-ablations
+
+.PHONY: fixtures-check
+fixtures-check: ## verify every fixture's labels against what the analyzers actually detect
+	uv run python scripts/check_fixtures.py

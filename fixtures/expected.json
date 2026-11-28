@@ -31,13 +31,13 @@
       "selector": "fake:fx04",
       "repo": "fake/fx04",
       "pr": 1,
-      "note": "one real defect: a hardcoded live-format API key",
+      "note": "one real defect: a hardcoded live-format API key literal",
       "expect": [
         {
           "id": "hardcoded-key",
           "path": "src/app/db.py",
           "line": 5,
-          "rule_id": "A-SECRET-adaption_key",
+          "rule_id": "A-SECRET-api_key",
           "severity": "high",
           "category": "secret",
           "why": "a credential literal committed in source"

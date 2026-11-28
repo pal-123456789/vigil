@@ -362,7 +362,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->101<!--/V:modules--> modules · <!--V:src_lines-->21,270<!--/V:src_lines--> lines · <!--V:tests-->724<!--/V:tests--> tests · <!--V:test_lines-->10,462<!--/V:test_lines--> test lines**
+**<!--V:modules-->101<!--/V:modules--> modules · <!--V:src_lines-->21,307<!--/V:src_lines--> lines · <!--V:tests-->732<!--/V:tests--> tests · <!--V:test_lines-->10,555<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -451,7 +451,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->101<!--/V:modules--> modules, <!--V:src_lines-->21,270<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->101<!--/V:modules--> modules, <!--V:src_lines-->21,307<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -463,7 +463,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->724<!--/V:tests--> tests, <!--V:test_lines-->10,462<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->732<!--/V:tests--> tests, <!--V:test_lines-->10,555<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

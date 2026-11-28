@@ -203,6 +203,12 @@ REQUIREMENTS: tuple[Requirement, ...] = (
         must_contain=("make judge", "VERDICT.txt"),
     ),
     Requirement(
+        "docs/demo/TAKES.md",
+        "the rehearsal protocol and take log -- a demo must be planned and checked, not just recorded",
+        min_bytes=500,
+        must_contain=("verify-take", "fallback"),
+    ),
+    Requirement(
         "LICENSE",
         ".agentware.toml declares Apache-2.0, and the licence text is what makes that checkable",
         min_bytes=1000,

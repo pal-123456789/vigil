@@ -819,12 +819,6 @@
       sealRow('key_kind', String(seal.seal.key_kind));
       sealRow('sig', seal.seal.sig ? 'present' : 'empty');
     }
-    sealRows.forEach(function (pair) {
-      sealBody.appendChild(el('div', { class: 'seal-row' }, [
-        el('span', { text: pair[0] }),
-        el('span', { text: pair[1] }),
-      ]));
-    });
     if (!seal.present) {
       /* already reported above; nothing further to claim about this seal */
     } else if (seal.ok) {

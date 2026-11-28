@@ -251,7 +251,7 @@ def test_timing_is_reported_apart_from_the_rates() -> None:
     """A p50 that leaks into a pass rate is how a benchmark lies."""
     text = _report().render()
     assert "Timing (reported apart from the rates)" in text
-    head, _, tail = text.partition("Timing")
+    head = text.partition("Timing")[0]
     assert "p50" not in head, "timing must not appear in the headline section"
 
 

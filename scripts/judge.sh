@@ -25,8 +25,17 @@ info() { printf '        %s\n' "$*"; }
 # Start from a clean evidence directory. A second judge run left a SEALED trace behind, and the next
 # run refused to overwrite it -- so the review checks failed for a reason that had nothing to do with
 # the agent. Evidence is regenerated, never accumulated.
+# The evidence README is GENERATED FROM docs/EVIDENCE.md rather than saved and restored.
+#
+# The save/restore version was fragile in a way I did not predict: the first run after I added it left the
+# file at 0 bytes, because mktemp creates an empty file and any failure in between silently preserved the
+# empty one. A generated directory should not be the source of truth for its own documentation, so the
+# canonical copy lives in docs/ and every run copies it in.
 rm -rf "$EV"
 mkdir -p "$EV"
+if [ -f docs/EVIDENCE.md ]; then
+  cp docs/EVIDENCE.md "$EV/README.md"
+fi
 
 # --------------------------------------------------------------------------- #
 say "1. the environment"
@@ -127,12 +136,20 @@ fi
 say "5. the test suite"
 # --------------------------------------------------------------------------- #
 mkdir -p "$EV/tests"
-TESTS=$(uv run pytest -o addopts="" -q -m "not docker" 2>&1) || true
+# THE EXIT CODE, not a grep for "N passed".
+#
+# The previous version grepped for `[0-9]+ passed`, which MATCHES "2 failed, 716 passed" -- so this check
+# reported PASS while two tests were failing. It was the exact defect this project keeps hunting: a check
+# that cannot fail, inside the tool whose whole job is to be the verdict. Caught by a subagent noticing
+# the summary line said "2 failed" while the check said PASS.
+TESTS_RC=0
+TESTS=$(uv run pytest -o addopts="" -q -m "not docker" 2>&1) || TESTS_RC=$?
 printf '%s\n' "$TESTS" > "$EV/tests/offline.txt"
-if printf '%s' "$TESTS" | grep -qE '[0-9]+ passed'; then
-  ok "offline suite: $(printf '%s' "$TESTS" | grep -E '[0-9]+ passed' | tail -1 | sed 's/^ *//')"
+SUMMARY=$(printf '%s' "$TESTS" | grep -E '[0-9]+ (passed|failed|error)' | tail -1 | sed 's/^ *//')
+if [ "$TESTS_RC" -eq 0 ]; then
+  ok "offline suite: $SUMMARY"
 else
-  bad "the offline suite did not pass"
+  bad "the offline suite failed (exit $TESTS_RC): $SUMMARY"
 fi
 
 # --------------------------------------------------------------------------- #

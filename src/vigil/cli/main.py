@@ -686,6 +686,63 @@ demo_app = typer.Typer(
 app.add_typer(demo_app)
 
 
+@demo_app.command("check")
+def demo_check(
+    root: Annotated[Path, typer.Option(help="the repository root to check")] = Path("."),
+    json_out: Annotated[bool, typer.Option("--json", help="print the report as JSON")] = False,
+    out: Annotated[Path | None, typer.Option(help="write the report here")] = None,
+) -> None:
+    """Check that the submission packet is complete, and that its evidence matches this commit.
+
+    A missing file or a stale number is normally discovered by a judge rather than by the author. This
+    reports every problem at once, and separately checks that `evidence/VERDICT.txt` names the commit
+    it is sitting next to -- evidence from a different revision is a claim about code that is not here.
+
+    Exit 0 only when every requirement passes.
+    """
+    from vigil.demo.packet import (
+        EVIDENCE_VERDICT,
+        check_evidence_matches_head,
+        check_packet,
+    )
+
+    try:
+        report = check_packet(Path(root))
+        freshness = check_evidence_matches_head(Path(root))
+    except Exception as exc:  # noqa: BLE001 - a packet that cannot be read is a failed packet
+        _fail(VigilError(f"the packet could not be checked: {type(exc).__name__}: {exc}"))
+
+    # Replace rather than append, so the evidence row appears once with the freshness detail.
+    replaced = False
+    merged = []
+    for finding in report.findings:
+        if finding.requirement == EVIDENCE_VERDICT:
+            merged.append(freshness)
+            replaced = True
+        else:
+            merged.append(finding)
+    if not replaced:
+        merged.append(freshness)
+    report.findings = merged
+
+    if json_out:
+        import json as _json
+
+        typer.echo(_json.dumps(report.as_dict(), indent=2, sort_keys=True))
+    else:
+        typer.echo(report.render())
+    if out is not None:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_text(report.render(), encoding="utf-8")
+        typer.secho(f"\nwrote {out}", fg=typer.colors.CYAN)
+
+    if not report.ok:
+        typer.secho(f"\nPACKET INCOMPLETE: {len(report.failed)} problem(s)", fg=typer.colors.RED)
+        raise typer.Exit(code=1)
+    typer.secho("\nPACKET COMPLETE", fg=typer.colors.GREEN, bold=True)
+    raise typer.Exit(code=0)
+
+
 @demo_app.command("verify-take")
 def demo_verify_take(
     trace: Annotated[Path, typer.Argument(help="the sealed trace of the run that was filmed")],

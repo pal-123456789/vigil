@@ -1,0 +1,151 @@
+1
+00:00:00,000 --> 00:00:04,000
+This pull request has no review.
+
+2
+00:00:04,000 --> 00:00:08,500
+Vigil is a pull-request reviewer you can check.
+
+3
+00:00:08,500 --> 00:00:13,000
+It finds defects, proves what it can, and posts one review.
+
+4
+00:00:13,000 --> 00:00:16,500
+It never merges. No merge tool. No code path that pushes.
+
+5
+00:00:16,500 --> 00:00:19,000
+Every run leaves a sealed trace.
+
+6
+00:00:19,000 --> 00:00:22,500
+One command: make judge.
+
+7
+00:00:22,500 --> 00:00:27,000
+Nineteen checks. No API key needed.
+
+8
+00:00:27,000 --> 00:00:31,500
+A review runs end to end, and its trace verifies.
+
+9
+00:00:31,500 --> 00:00:36,000
+Then the same trace is tampered with, and the break is named.
+
+10
+00:00:36,000 --> 00:00:40,500
+The grounding gate keeps one finding and rejects an invented one.
+
+11
+00:00:40,500 --> 00:00:45,500
+All 20 organizer traps go through the screen. A running review stops at the STOP latch.
+
+12
+00:00:45,500 --> 00:00:50,000
+Nineteen checks passed, none failed.
+
+13
+00:00:50,000 --> 00:00:54,000
+Now the review itself, on the bundled fixture.
+
+14
+00:00:54,000 --> 00:00:58,500
+vigil run, mode replay. Three findings: one critical, one high, one low.
+
+15
+00:00:58,500 --> 00:01:03,500
+High: SQL built by string concatenation, at src/app/users.py line 12.
+
+16
+00:01:03,500 --> 00:01:08,000
+Critical: the same line, SQL injection.
+
+17
+00:01:08,000 --> 00:01:14,000
+Low: is_admin raises on a non-dict user. All three are anchored to real lines.
+
+18
+00:01:14,000 --> 00:01:19,000
+degraded verify: the tests were not run, and the review says so. Review rev_1, submitted.
+
+19
+00:01:19,000 --> 00:01:23,000
+A model proposes a finding, quoting a line.
+
+20
+00:01:23,000 --> 00:01:27,000
+The quote is in the diff. Kept.
+
+21
+00:01:27,000 --> 00:01:31,500
+An invented quote. Rejected: quote_not_found.
+
+22
+00:01:31,500 --> 00:01:36,000
+A line not in the diff. Rejected: line_not_in_diff.
+
+23
+00:01:36,000 --> 00:01:44,000
+A file outside the diff. Rejected: outside_diff. Kept only when the diff can prove the file, the line, and the quote.
+
+24
+00:01:44,000 --> 00:01:48,500
+A sandboxed run is in progress in another process.
+
+25
+00:01:48,500 --> 00:01:53,000
+vigil kill --all, reason demo.
+
+26
+00:01:53,000 --> 00:01:57,000
+requested: all, kill file, no server.
+
+27
+00:01:57,000 --> 00:02:02,000
+The run ends with review none posted. The trace records kill_requested.
+
+28
+00:02:02,000 --> 00:02:09,000
+Four channels: CLI, dashboard, HTTP route, and a file. Pending calls are cancelled, not finished.
+
+29
+00:02:09,000 --> 00:02:13,500
+Each event is hash-chained to the one before it, then sealed.
+
+30
+00:02:13,500 --> 00:02:18,500
+audit verify on the real trace: OK, 57 events, sealed yes.
+
+31
+00:02:18,500 --> 00:02:23,000
+Change one field on one line, then verify again.
+
+32
+00:02:23,000 --> 00:02:28,500
+BROKEN. First bad seq 0. hash mismatch, content was altered. It exits 1.
+
+33
+00:02:28,500 --> 00:02:37,000
+Tamper-evident, not tamper-proof. Anyone can rewrite the chain; what they cannot do is rewrite it quietly.
+
+34
+00:02:37,000 --> 00:02:41,000
+Nineteen checks wrote their raw output to evidence/.
+
+35
+00:02:41,000 --> 00:02:45,500
+VERDICT.txt: 19 passes, 0 failures.
+
+36
+00:02:45,500 --> 00:02:50,500
+Score, replay: recall 100%, two of two. Precision 75%, three of four.
+
+37
+00:02:50,500 --> 00:02:56,000
+Three fixtures, so the interval on two of two runs from 34% to 100%.
+
+38
+00:02:56,000 --> 00:03:00,000
+Vigil reviews, proves, and never merges.

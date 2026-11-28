@@ -5,6 +5,22 @@ trace of the run that was filmed is examined for the events the narration claims
 review and then get killed" is a claim with a command behind it rather than a story about a video.
 """
 
+from vigil.demo.packet import (
+    REQUIREMENTS,
+    Finding,
+    PacketReport,
+    check_evidence_matches_head,
+    check_packet,
+)
 from vigil.demo.verify_take import BEATS, TakeReport, verify_take
 
-__all__ = ["BEATS", "TakeReport", "verify_take"]
+__all__ = [
+    "BEATS",
+    "REQUIREMENTS",
+    "Finding",
+    "PacketReport",
+    "TakeReport",
+    "check_evidence_matches_head",
+    "check_packet",
+    "verify_take",
+]

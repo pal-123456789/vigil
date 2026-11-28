@@ -76,6 +76,7 @@ sealed      yes
 | `vigil clear-latch` | Remove the `STOP` latch, so new runs are allowed again |
 | `vigil version` | Print the version |
 | `vigil demo verify-take <trace>` | Check that a recorded take shows what its narration claims |
+| `vigil demo check` | Check the submission packet is complete, and that its evidence matches this commit |
 
 ### Verified from a clean clone
 
@@ -140,6 +141,25 @@ hidden in a trace.
 One policy decision is worth knowing: a review that FAILS still marks the head as seen, so a broken
 dependency is not hammered every interval — the failure stays visible as an event and in `stats()`. A new
 push is still reviewed.
+
+## 📦 A packet that checks itself
+
+```bash
+uv run vigil demo check      # PACKET COMPLETE, exit 0
+```
+
+Thirteen required artefacts, each with the phrases a judge needs to find, and then one check that
+matters more than the others: **does `evidence/VERDICT.txt` name the commit it is sitting next to?**
+Evidence from a different revision is a claim about code that is not here, and that failure is silent
+unless something looks for it.
+
+```
+| `evidence/VERDICT.txt` | pass | evidence names b33f238, which is HEAD (b33f238) |
+| `evidence/VERDICT.txt` | FAIL | stale: the evidence names deadbee but HEAD is 1438bd1 -- re-run `make judge` at HEAD |
+```
+
+It also prints, explicitly, the plan beats it does **not** check — so packet coverage is not read as
+broader than it is.
 
 ## 🎬 A video you can check
 
@@ -342,7 +362,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->100<!--/V:modules--> modules · <!--V:src_lines-->20,790<!--/V:src_lines--> lines · <!--V:tests-->688<!--/V:tests--> tests · <!--V:test_lines-->10,023<!--/V:test_lines--> test lines**
+**<!--V:modules-->101<!--/V:modules--> modules · <!--V:src_lines-->21,270<!--/V:src_lines--> lines · <!--V:tests-->724<!--/V:tests--> tests · <!--V:test_lines-->10,462<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -431,7 +451,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->100<!--/V:modules--> modules, <!--V:src_lines-->20,790<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->101<!--/V:modules--> modules, <!--V:src_lines-->21,270<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -443,7 +463,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->688<!--/V:tests--> tests, <!--V:test_lines-->10,023<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->724<!--/V:tests--> tests, <!--V:test_lines-->10,462<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

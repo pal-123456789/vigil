@@ -60,15 +60,19 @@ This is not a claim, it is a measurement. A fresh `git clone` into an empty dire
 with **no API key and no `.env`**:
 
 ```text
-git clone                   11 s      142 files
-uv sync --frozen            22 s      installs from the lockfile
+git clone                    2 s      148 files
+uv sync --frozen             9 s      installs from the lockfile
 uv run vigil doctor          —        ready   (warn: no llm key, offline needs none)
-uv run vigil run ...         1 s      status done · 38 events · chain ok · sealed
+uv run vigil run ...         1 s      status done · 49 events · chain ok · sealed
 uv run vigil audit verify     —        OK, sealed
-uv run pytest -m "not docker" —       348 passed
+uv run pytest -m "not docker" —       358 passed
 ────────────────────────────────────────────────────────────────────────
-clone → verified run        35 s      the brief allows 15 minutes
+clone → verified run        12 s      the brief allows 15 minutes
 ```
+
+Those timings are with warm dependency caches. Measured from cold on the same machine the same flow
+took **35 s**, which is the number to assume. Either way it is a small fraction of the 15 minutes the
+brief allows, and **no step needs an API key**.
 
 `vigil doctor` reports **ready** with no key, because the offline path needs none. It reports
 `warn` for the missing key rather than failing, which is the correct behaviour for a judge who has
@@ -201,8 +205,8 @@ graph LR
 ```bash
 uv run vigil audit verify traces/run.jsonl
 # OK  traces/run.jsonl
-# events  38
-# head    02c4804084449670...
+# events  49
+# head    f8a029759951c1c4...
 # sealed  yes
 ```
 
@@ -246,7 +250,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->79<!--/V:modules--> modules · <!--V:src_lines-->15,842<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->364<!--/V:tests--> tests · <!--V:test_lines-->5,521<!--/V:test_lines--> test lines**
+**<!--V:modules-->79<!--/V:modules--> modules · <!--V:src_lines-->15,842<!--/V:src_lines--> lines · <!--V:tests-->364<!--/V:tests--> tests · <!--V:test_lines-->5,521<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -328,7 +332,7 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->79<!--/V:modules--> modules, <!--V:src_lines-->15,842<!--/V:src_lines--><!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->79<!--/V:modules--> modules, <!--V:src_lines-->15,842<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail

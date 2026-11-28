@@ -170,8 +170,8 @@ sql = "SELECT * FROM users WHERE email = '" + email + "'"
 ```text
 $ uv run vigil audit verify traces/run.jsonl
 OK  traces/run.jsonl
-events  38
-head    02c48040844496708e4a5a86de62ddd84074332b7009cc759a6cc257cc6045a4
+events  49
+head    f8a029759951c1c4ca19f7eb55380463ae3497edf36e0cf9ec3cb85f8047040a
 sealed  yes
 ```
 

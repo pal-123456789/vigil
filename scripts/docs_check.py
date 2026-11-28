@@ -50,6 +50,20 @@ def substitute(docs: dict[str, str], values: dict[str, str]) -> tuple[dict[str, 
     return updated, changed
 
 
+#: A closing marker cannot follow another. When it does, GitHub renders a stray tag and the
+#: surrounding HTML can swallow a line break -- which is exactly how a "supported" README line once
+#: read as though it were truncated.
+DOUBLED_CLOSE_RE = re.compile(r"<!--/V:[a-z_]+-->\s*(?=<!--/V:[a-z_]+-->)")
+
+
+def lint_markers(docs: dict[str, str]) -> None:
+    """Report marker damage rather than only owning the numbers between them."""
+    for name, text in docs.items():
+        for match in DOUBLED_CLOSE_RE.finditer(text):
+            line = text[: match.start()].count("\n") + 1
+            failures.append(f"{name}:{line}: a closing marker immediately follows another")
+
+
 def check(label: str, expected: object, actual: object) -> None:
     global checks
     checks += 1
@@ -109,6 +123,7 @@ def main() -> int:
     if not docs:
         print("docs-check: no documentation found")
         return 1
+    lint_markers(docs)
 
     # imports are needed for the code-derived numbers
     sys.path.insert(0, str(SRC))

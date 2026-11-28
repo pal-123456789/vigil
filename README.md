@@ -131,6 +131,11 @@ uv run vigil watch --interval 30
 ```
 
 It tracks `(repo, pr, head_sha)`, so an unchanged head is never reviewed twice and a new push always is.
+While a review runs it also publishes a **commit status**, so the pull request shows which phase the
+agent is in (`Vigil: running the tests in a sandbox (3 finding(s) so far)`) and then a conclusion. The
+conclusion says whether the AGENT worked, not whether the code is good -- three critical bugs found by a
+run that completed correctly is a `success`, and any degradation is named on the badge rather than
+hidden in a trace.
 One policy decision is worth knowing: a review that FAILS still marks the head as seen, so a broken
 dependency is not hammered every interval — the failure stays visible as an event and in `stats()`. A new
 push is still reviewed.
@@ -297,7 +302,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->96<!--/V:modules--> modules · <!--V:src_lines-->19,882<!--/V:src_lines--> lines · <!--V:tests-->627<!--/V:tests--> tests · <!--V:test_lines-->9,180<!--/V:test_lines--> test lines**
+**<!--V:modules-->97<!--/V:modules--> modules · <!--V:src_lines-->20,121<!--/V:src_lines--> lines · <!--V:tests-->642<!--/V:tests--> tests · <!--V:test_lines-->9,339<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -382,7 +387,7 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->96<!--/V:modules--> modules, <!--V:src_lines-->19,882<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->97<!--/V:modules--> modules, <!--V:src_lines-->20,121<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -394,7 +399,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->627<!--/V:tests--> tests, <!--V:test_lines-->9,180<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->642<!--/V:tests--> tests, <!--V:test_lines-->9,339<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

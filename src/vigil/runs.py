@@ -225,6 +225,22 @@ def build_run(
     dispatcher = Dispatcher(ctx=ctx, registry=reg, policy=pol, store=store)
     ctx._dispatcher = dispatcher
     orch = Orchestrator(ctx=ctx, phases=default_phases(), dispatcher=dispatcher)
+    # The commit status is bound HERE rather than in the CLI so every entry point gets it: the watcher,
+    # the eval harness and the tests all drive runs through this function.
+    if hasattr(deps_for_status := getattr(deps, "forge", None), "upsert_check_run"):
+        from vigil.forge.checkrun import publish as _publish_status
+
+        async def _surface(run: Any) -> None:
+            await _publish_status(
+                deps_for_status,
+                repo=str(trigger.repo),
+                sha=str(trigger.head_sha or ""),
+                run=run,
+                record=ctx.record,
+            )
+
+        ctx.status_surface = _surface
+
     return WiredRun(
         cancels=cancels,
         run_id=rid,

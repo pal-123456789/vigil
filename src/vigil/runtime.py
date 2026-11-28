@@ -113,6 +113,9 @@ class RunContext:
         self.store = store
         self.deps = deps
         self.bus = bus
+        #: Optional commit-status surface (MOD-04 F12a). Injected so the orchestrator can
+        #: publish progress without importing a forge, and so a test can substitute one.
+        self.status_surface: Any = None
         self.observers: list[Any] = list(observers or [])
         self.attempt = attempt
         self.trigger: Trigger | None = getattr(state, "trigger", None)

@@ -19,6 +19,8 @@ no-op.
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 from typing import TYPE_CHECKING, Any
 
 from vigil.errors import (
@@ -91,6 +93,10 @@ class Orchestrator:
         visited = [*self.state.visited, phase]
         self.ctx.state = self.state.model_copy(update={"phase": phase, "visited": visited})
         self.ctx.record("phase_enter", {"phase": phase, "reason": ""})
+        # The status surface is best effort and must never affect the run: a forge that refuses a
+        # status is a UI problem, not a review failure. It is fire-and-forget on purpose -- awaiting it
+        # would let a slow badge delay a phase.
+        self._publish_status(phase=phase)
 
     def _exit(self, phase: str, outcome: Outcome, digest: str | None) -> None:
         """Record exit. Always reached, because the drive loop pairs this with ``_enter``."""
@@ -103,6 +109,83 @@ class Orchestrator:
                 "state_digest": digest or "",
             },
         )
+
+    def _publish_status(self, *, phase: str, final: bool = False, status: str = "") -> None:
+        """Publish the commit status, if a surface is bound. Never fails a run, never blocks a phase.
+
+        Two shapes are accepted, because the surface is injected and its caller may be either:
+
+        * a **sync** callable that takes a `CheckRun` and does the I/O itself;
+        * an **async** callable, which is scheduled as a task and whose failure is recorded when it
+          lands. Awaiting it inline would let a slow badge delay a phase, which is the wrong trade for a
+          convenience; dropping the coroutine on the floor would lose its failure, which is worse.
+        """
+        surface = getattr(self.ctx, "status_surface", None)
+        if surface is None:
+            return
+        try:
+            from vigil.forge.checkrun import describe_outcome, describe_phase
+
+            if final:
+                run = describe_outcome(
+                    status=status or str(self.state.phase).lower(),
+                    findings=len(self.state.findings),
+                    degraded=list(self.state.degraded_caps),
+                    review_posted=getattr(self.state.review, "state", "") == "SUBMITTED",
+                )
+            else:
+                run = describe_phase(phase, findings=len(self.state.findings))
+            result = surface(run)
+            if inspect.isawaitable(result):
+                task = asyncio.ensure_future(result)
+                task.add_done_callback(self._status_landed)
+        except Exception as exc:  # noqa: BLE001 - a badge must not fail a review
+            self._status_failed(exc)
+
+    async def _publish_final(self, status: str) -> None:
+        """Publish the conclusion, awaiting it. Never raises; a badge cannot fail a run."""
+        surface = getattr(self.ctx, "status_surface", None)
+        if surface is None:
+            return
+        try:
+            from vigil.forge.checkrun import describe_outcome
+
+            run = describe_outcome(
+                status=status,
+                findings=len(self.state.findings),
+                degraded=list(self.state.degraded_caps),
+                review_posted=getattr(self.state.review, "state", "") == "SUBMITTED",
+            )
+            result = surface(run)
+            if inspect.isawaitable(result):
+                await result
+        except BaseException as exc:  # noqa: BLE001 - includes Cancelled: a kill still stops
+            from vigil.errors import Cancelled
+
+            if isinstance(exc, Cancelled):
+                raise
+            self._status_failed(exc)
+
+    def _status_failed(self, exc: BaseException) -> None:
+        """Record a status failure as a degradation, so it is visible rather than swallowed."""
+        try:
+            self.ctx.record(
+                "degraded",
+                {"capability": "check_run", "why": f"{type(exc).__name__}: {str(exc)[:100]}"},
+            )
+        except Exception:  # noqa: BLE001 - a SEALED trace cannot be written, and that is fine here
+            pass
+        caps = list(self.ctx.state.degraded_caps)
+        if "check_run" not in caps:
+            self.ctx.state = self.ctx.state.model_copy(update={"degraded_caps": [*caps, "check_run"]})
+
+    def _status_landed(self, task: Any) -> None:
+        """The done-callback for a scheduled async status. Its failure must not vanish."""
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            self._status_failed(exc)
 
     def _apply(self, phase: str, outcome: Outcome) -> None:
         """Validate and apply a phase's patch, then append its reason."""
@@ -255,7 +338,13 @@ class Orchestrator:
 
         if phase == "ABORTED":
             await self._compensate()
-        return self.finish(derive_status(self.state))
+        final_status = derive_status(self.state)
+        # AWAITED, not scheduled. The final status must land before `finish()` seals the trace: a
+        # fire-and-forget task ran after the seal and its own failure reached a sealed writer, which
+        # raised inside a done-callback. Publishing here also means the badge is a conclusion by the
+        # time the caller returns, which is what a human watching the pull request expects.
+        await self._publish_final(final_status)
+        return self.finish(final_status)
 
     def _run_start_data(self) -> dict[str, Any]:
         trig = self.ctx.trigger

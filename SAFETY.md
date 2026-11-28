@@ -24,6 +24,7 @@
 | **No effect happens twice after a crash** — idempotency | ✅ **implemented** | `reliability/idem.py`: a `pending` effect is `must_reconcile`, never retried; a `done` row with a different payload is a CONFLICT rather than an overwrite |
 | **A preview cannot write** | ✅ **by construction** | `shadow/forge.py`: the object a phase holds has no working write method |
 | **A watcher cannot write** | ✅ **by construction** | `trigger/watch.py`: `WatchForge` has one method, and it is a read |
+| **A commit status is a report, not a gate** | ✅ **implemented** | `forge/checkrun.py`: the conclusion says the AGENT worked, never "code approved"; a forge that refuses a status is recorded as a degradation, so a UI problem cannot fail a review |
 | **Kill Switch** — one action stops everything, pending calls cancelled | ✅ **implemented** | `cancel.py`, `util/aio.py`, `monitor/{auth,channels,server}.py` |
 | **Audit Trail** — enough detail to reconstruct and replay | ✅ **implemented** | `trace/writer.py`, `security/seal.py` |
 

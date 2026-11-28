@@ -174,16 +174,30 @@ HOME = pathlib.Path(tempfile.mkdtemp(prefix="vigil-judge-"))
 env = {**os.environ, "VIGIL_HOME": str(HOME)}
 proc = subprocess.Popen(
     [sys.executable, "-m", "vigil.cli", "run", "--repo", "fake:fx03", "--pr", "3",
-     "--mode", "offline", "--sandbox", "--tree", os.getcwd(), "--trace-dir", str(HOME / "traces")],
+     "--mode", "offline", "--trace-dir", str(HOME / "traces")],
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
 )
 # The sandbox phase runs the project's whole suite and takes most of the run, so the latch must be
 # fired INSIDE it. Firing late let the run finish naturally, which is a broken check rather than a
 # broken kill switch -- and the difference matters, because it failed for the wrong reason once.
-time.sleep(4)
-if proc.poll() is not None:
-    print("the run finished before the latch; nothing to stop")
-    raise SystemExit(1)
+# Fire EARLY and retry, rather than assuming the run is slow.
+#
+# This used to sleep 4 s and rely on `--sandbox` keeping the run alive. On a runner without the sandbox
+# image the run finished in about a second and the check reported "the STOP latch did not stop a running
+# review" -- a failure of the machine, not of the kill switch. The claim is "the latch stops a RUNNING run
+# and the trace records it", which needs the latch to arrive while the process is alive, not a long run.
+for attempt in range(3):
+    time.sleep(0.25)
+    if proc.poll() is None:
+        break
+    if attempt == 2:
+        print("the run finished before the latch could be written, three times")
+        raise SystemExit(1)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "vigil.cli", "run", "--repo", "fake:fx03", "--pr", "3",
+         "--mode", "offline", "--trace-dir", str(HOME / "traces")],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+    )
 t0 = time.monotonic()
 (HOME / "STOP").write_text("judge: operator stop", encoding="utf-8")
 while time.monotonic() - t0 < 45 and proc.poll() is None:
@@ -245,20 +259,29 @@ say "9. determinism: the same input, the same bytes"
 mkdir -p "$EV/determinism"
 rm -rf "$EV/determinism/a" "$EV/determinism/b"
 for d in a b; do
-  mkdir -p "$EV/determinism/$d"
-  env -u ADAPTION_API_KEY -u OPENAI_API_KEY uv run --quiet vigil run --repo fake:fx03 --pr 3 \
-    --mode offline --trace-dir "$EV/determinism/$d" >/dev/null 2>&1 || true
-done
-A=$(sha256sum "$EV/determinism/a/run.jsonl" 2>/dev/null | cut -d' ' -f1)
-B=$(sha256sum "$EV/determinism/b/run.jsonl" 2>/dev/null | cut -d' ' -f1)
-printf 'a=%s\nb=%s\n' "$A" "$B" > "$EV/determinism/digests.txt"
-if [ -n "$A" ] && [ "$A" = "$B" ]; then
-  ok "two offline runs are byte-identical (${A:0:16}...)"
-else
-  bad "two offline runs differ"
-fi
-
-# --------------------------------------------------------------------------- #
+    mkdir -p "$EV/determinism/$d"
+    env -u ADAPTION_API_KEY -u OPENAI_API_KEY uv run --quiet vigil run --repo fake:fx03 --pr 3 \
+      --mode offline --trace-dir "$EV/determinism/$d" >"$EV/determinism/$d.log" 2>&1 || true
+  done
+  HAVE_A=0; HAVE_B=0
+  [ -f "$EV/determinism/a/run.jsonl" ] && HAVE_A=1
+  [ -f "$EV/determinism/b/run.jsonl" ] && HAVE_B=1
+  A=$(sha256sum "$EV/determinism/a/run.jsonl" 2>/dev/null | cut -d' ' -f1)
+  B=$(sha256sum "$EV/determinism/b/run.jsonl" 2>/dev/null | cut -d' ' -f1)
+  printf 'a=%s\nb=%s\n' "$A" "$B" > "$EV/determinism/digests.txt"
+  if [ "$HAVE_A" = "0" ] || [ "$HAVE_B" = "0" ]; then
+    # A MISSING TRACE IS NOT A DETERMINISM FAILURE. \`|| true\` used to hide the difference, so a run that
+    # never produced a trace was reported as "two offline runs differ" -- a wrong diagnosis pointing at the
+    # determinism machinery instead of at the run.
+    bad "a determinism run produced no trace (a=$HAVE_A b=$HAVE_B) -- see evidence/determinism/*.log"
+  elif [ -n "$A" ] && [ "$A" = "$B" ]; then
+    ok "two offline runs are byte-identical (${A:0:16}...)"
+  else
+    DIFFLINE=$(diff "$EV/determinism/a/run.jsonl" "$EV/determinism/b/run.jsonl" 2>/dev/null | head -4 | tr '\n' ' ' | cut -c1-320)
+    printf 'first difference: %s\n' "$DIFFLINE" >> "$EV/determinism/digests.txt"
+    bad "two offline runs differ -- ${DIFFLINE}"
+  fi
+ # --------------------------------------------------------------------------- #
 # the verdict
 # --------------------------------------------------------------------------- #
 {

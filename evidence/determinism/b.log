@@ -1,0 +1,13 @@
+findings    1  (1 high)
+  high     src/app/users.py:12  SQL built by string concatenation
+review      rev_1 (SUBMITTED)
+degraded    llm, verify
+  the tests were NOT run in a sandbox; the review says so
+  no model was consulted; deterministic analyzers only
+status      done
+run         r_c4008917fbc11368
+events      56
+chain       ok
+sealed      yes
+trace       /home/lenovo/src/vigil/evidence/determinism/b/run.jsonl
+reasons     llm, verify

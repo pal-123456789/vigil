@@ -117,6 +117,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: The browser rule engine must agree with Python on every fixture
+        # site/analyzers.js is a PORT of the Python analyzers, so the page can run the rules live instead of
+        # showing a screenshot. A port is only worth having if it agrees with the original, so a divergence
+        # fails the build rather than the page quietly lying.
+        run: node site/check_analyzers.mjs
+
       - name: The JavaScript must reproduce every hash in the real trace
         # The page tells a visitor that their browser recomputes a 57-event hash chain. If that ever stops
         # being true the site is theatre, so the check runs on every push rather than at deploy time only.

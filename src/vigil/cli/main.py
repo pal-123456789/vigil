@@ -51,6 +51,12 @@ def run(
     mode: Annotated[str, typer.Option(help="offline | replay | live")] = "offline",
     head_sha: Annotated[str, typer.Option(help="head sha (40 hex); fake mode supplies one")] = "",
     trace_dir: Annotated[Path | None, typer.Option(help="where to write the trace")] = None,
+    sandbox: Annotated[
+        bool, typer.Option("--sandbox", help="run the tests in the sandbox when one is available")
+    ] = False,
+    tree: Annotated[
+        Path | None, typer.Option(help="a checkout to test in the sandbox (with --sandbox)")
+    ] = None,
     json_out: Annotated[bool, typer.Option("--json", help="print the summary as JSON")] = False,
 ) -> None:
     """Run one review, from trigger to result."""
@@ -62,6 +68,8 @@ def run(
     try:
         settings = load_settings()
         deps, resolved_head, resolved_repo = _build_deps(repo, mode, settings, trace_dir)
+        if sandbox:
+            _attach_sandbox(deps, tree)
         trigger = Trigger(
             kind="cli",
             # `fake:fx03` selects a fixture; the run then uses that fixture's real repo id, because
@@ -106,6 +114,28 @@ def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> 
         raise VigilError("offline mode reads a fake: repository; pass --repo fake:fx03 or choose --mode live")
     # live is wired at a later milestone; refusing is better than pretending.
     raise VigilError("live mode is not wired yet; use --mode offline or --mode replay")
+
+
+def _attach_sandbox(deps: Any, tree: Path | None) -> None:
+    """Attach the best available sandbox, and say which one.
+
+    The choice is printed because it changes what a green result MEANS: a container is isolated, the
+    process fallback is not. A reader should never have to infer that from the trace afterwards.
+    """
+    from vigil.sandbox.process import select_sandbox
+
+    chosen, why = select_sandbox()
+    deps.sandbox = chosen
+    if tree is not None:
+        deps.extras["tree"] = Path(tree)
+    elif deps.extras.get("tree") is None:
+        # Sensible default: the working directory, which is what a judge has just cloned.
+        deps.extras["tree"] = Path.cwd()
+    isolated = bool(getattr(chosen.caps(), "isolated", False))
+    typer.echo(
+        f"sandbox    {type(chosen).__name__} ({why})"
+        f"{' - isolated' if isolated else ' - NOT isolated, the review will say so'}"
+    )
 
 
 def _print_summary(summary: dict[str, Any]) -> None:

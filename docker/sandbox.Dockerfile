@@ -2,13 +2,19 @@
 #
 # WHY THIS IMAGE HAS ITS OWN DEPENDENCIES
 # A bind-mounted host virtualenv does NOT work inside a container: a WSL venv's shebangs are
-# absolute paths into /mnt/..., so the interpreter is missing and every test dies with
+# absolute paths into /mnt/..., so the container sees no interpreter and every test dies with
 # "No module named pytest". This was measured before kickoff. The image therefore installs its own
 # pinned set, and the workspace is mounted read-only at /w with PYTHONPATH pointing at it.
 #
+# WHY THE *RUNTIME* DEPENDENCIES ARE HERE TOO
+# The sandbox has --network none, so it can never install anything at run time. That means every
+# dependency a test needs must be BAKED IN. Installing only the test tooling produced exactly the
+# failure this comment exists to prevent: pytest ran, then died with "No module named pydantic" on
+# the first import. The list below mirrors `dependencies` in pyproject.toml, which is the contract.
+#
 # WHY EVERY VERSION IS PINNED
 # The sandbox is what makes "proven green" mean anything. A floating dependency would let the box
-# that proved a patch differ from the box that ran it.
+# that proved a patch differ from the box that runs it.
 
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 
@@ -19,9 +25,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONPATH=/w/src
 
-# The tools a run needs: pytest and its timeout plugin for the test run, ruff for the lint analyzer,
-# bandit for the security analyzer, and hypothesis because the project's own tests use it.
-# Versions match dependency-groups in pyproject.toml.
+# 1. the project's RUNTIME dependencies (mirrors pyproject.toml `dependencies`)
+RUN pip install --quiet \
+      pydantic==2.14.3 \
+      httpx==0.28.1 \
+      fastapi \
+      uvicorn \
+      sse-starlette \
+      rich \
+      typer \
+      cryptography \
+      PyJWT \
+      pathspec \
+      pypdf \
+      defusedxml
+
+# 2. the test and analysis tooling a run needs
 RUN pip install --quiet \
       pytest==9.2.0 \
       pytest-asyncio==1.5.0 \

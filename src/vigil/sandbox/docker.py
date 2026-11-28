@@ -138,10 +138,15 @@ class DockerSandbox:
             return None
         return (out or b"").decode().strip()
 
-    def _argv(self, ws: Workspace) -> list[str]:
-        """The `docker run` command. Every flag is spelled out so a reader can audit it."""
+    def _argv(self, ws: Workspace, *, exe: str = "docker") -> list[str]:
+        """The `docker run` command. Every flag is spelled out so a reader can audit it.
+
+        Deliberately does NOT resolve the docker binary: this is a pure description of the command,
+        so it can be inspected and asserted anywhere -- including on a machine, or inside a
+        container, that has no docker at all. `_start` is where the binary must really exist.
+        """
         argv = [
-            _docker(),
+            exe,
             "run",
             "--detach",
             "--name",
@@ -195,9 +200,11 @@ class DockerSandbox:
 
     async def _start(self, ws: Workspace) -> None:
         """Start the warm container. A name collision means a previous one survived; replace it."""
+        # THIS is where docker must exist; `_argv` only describes the command.
+        exe = _docker()
         await self._rm(self.name)
         proc = await asyncio.create_subprocess_exec(
-            *self._argv(ws),
+            *self._argv(ws, exe=exe),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )

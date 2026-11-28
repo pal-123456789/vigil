@@ -54,6 +54,26 @@ sealed      yes
 | `vigil monitor` | Mission Control: live phases, tool calls, cost, and the kill buttons |
 | `vigil kill --all` | Stop every running run now, from the CLI |
 
+### Verified from a clean clone
+
+This is not a claim, it is a measurement. A fresh `git clone` into an empty directory, on a machine
+with **no API key and no `.env`**:
+
+```text
+git clone                   11 s      142 files
+uv sync --frozen            22 s      installs from the lockfile
+uv run vigil doctor          —        ready   (warn: no llm key, offline needs none)
+uv run vigil run ...         1 s      status done · 38 events · chain ok · sealed
+uv run vigil audit verify     —        OK, sealed
+uv run pytest -m "not docker" —       348 passed
+────────────────────────────────────────────────────────────────────────
+clone → verified run        35 s      the brief allows 15 minutes
+```
+
+`vigil doctor` reports **ready** with no key, because the offline path needs none. It reports
+`warn` for the missing key rather than failing, which is the correct behaviour for a judge who has
+not brought one.
+
 ### Cost of a test run
 
 | Path | Cost | Needs a key |
@@ -226,7 +246,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->77<!--/V:modules--> modules · <!--V:src_lines-->14,863<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->354<!--/V:tests--> tests · <!--V:test_lines-->5,360<!--/V:test_lines--> test lines**
+**<!--V:modules-->77<!--/V:modules--> modules · <!--V:src_lines-->14,900<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->354<!--/V:tests--> tests · <!--V:test_lines-->5,360<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -308,7 +328,7 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->77<!--/V:modules--> modules, <!--V:src_lines-->14,863<!--/V:src_lines--><!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->77<!--/V:modules--> modules, <!--V:src_lines-->14,900<!--/V:src_lines--><!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail

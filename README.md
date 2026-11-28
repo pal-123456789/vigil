@@ -250,7 +250,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->79<!--/V:modules--> modules · <!--V:src_lines-->16,144<!--/V:src_lines--> lines · <!--V:tests-->364<!--/V:tests--> tests · <!--V:test_lines-->5,521<!--/V:test_lines--> test lines**
+**<!--V:modules-->79<!--/V:modules--> modules · <!--V:src_lines-->16,177<!--/V:src_lines--> lines · <!--V:tests-->364<!--/V:tests--> tests · <!--V:test_lines-->5,521<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -332,7 +332,7 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->79<!--/V:modules--> modules, <!--V:src_lines-->16,144<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->79<!--/V:modules--> modules, <!--V:src_lines-->16,177<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail

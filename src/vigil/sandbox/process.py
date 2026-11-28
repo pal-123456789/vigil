@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from vigil.errors import SandboxUnavailable
-from vigil.sandbox.base import OUT, RW, TREE_RO, ExecResult, SandboxCaps, Workspace, clip_output
+from vigil.sandbox.base import OUT, RW, TREE_RO, ExecResult, SandboxCaps, Workspace
 
 if TYPE_CHECKING:
     from vigil.cancel import CancelToken
@@ -133,11 +133,11 @@ class ProcessSandbox:
         timed_out = False
         killed = False
         try:
-            out_b, err_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+            out_b, err_b, dropped = await asyncio.wait_for(_read_bounded(proc, max_output), timeout=timeout_s)
         except TimeoutError:
             timed_out = True
             await self._kill(proc)
-            out_b, err_b = b"", b""
+            out_b, err_b, dropped = b"", b"", False
         except asyncio.CancelledError:
             killed = True
             await self._kill(proc)
@@ -148,8 +148,9 @@ class ProcessSandbox:
 
         stdout = (out_b or b"").decode("utf-8", "replace")
         stderr = (err_b or b"").decode("utf-8", "replace")
-        stdout, cut_out = clip_output(stdout, max_output)
-        stderr, cut_err = clip_output(stderr, max_output)
+        # The reader enforced the cap, so what arrived is already the tail. `truncated` must come
+        # from the reader: otherwise 20 MB could be discarded and the flag still said False.
+        cut_out = cut_err = False
         return ExecResult(
             argv=list(argv),
             exit_code=None if timed_out else proc.returncode,
@@ -157,7 +158,7 @@ class ProcessSandbox:
             stderr=stderr,
             duration_s=time.monotonic() - t0,
             timed_out=timed_out,
-            truncated=cut_out or cut_err,
+            truncated=bool(dropped) or cut_out or cut_err,
             killed=killed,
             caps=self.caps(),
         )
@@ -263,6 +264,38 @@ class ProcessSandbox:
 
     async def close(self) -> None:
         self._closed = True
+
+
+async def _read_bounded(proc: Any, cap: int) -> tuple[bytes, bytes, bool]:
+    """Drain both pipes while keeping at most `cap` bytes of each.
+
+    `proc.communicate()` buffers all of it first, so a `cap` applied afterwards bounds what is
+    REPORTED and not what is allocated: a child printing in a loop could exhaust the agent's memory.
+    This reads in chunks and keeps the TAIL, dropping the oldest bytes as it goes -- a failure's
+    useful line is the last one, so the tail is what a diagnosis needs.
+    """
+
+    dropped = False
+
+    async def drain(stream: Any) -> bytes:
+        nonlocal dropped
+        kept = bytearray()
+        if stream is None:
+            return bytes(kept)
+        while True:
+            chunk = await stream.read(65_536)
+            if not chunk:
+                break
+            kept.extend(chunk)
+            if len(kept) > cap:
+                # Keep the most recent bytes only, and remember that some were discarded.
+                del kept[: len(kept) - cap]
+                dropped = True
+        return bytes(kept)
+
+    out, err = await asyncio.gather(drain(proc.stdout), drain(proc.stderr))
+    await proc.wait()
+    return out, err, dropped
 
 
 def docker_available() -> bool:

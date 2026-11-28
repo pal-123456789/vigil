@@ -439,7 +439,11 @@ def _only_evidence_changed(root: Path, recorded: str) -> tuple[bool, str]:
     paths = [line.strip() for line in result.stdout.splitlines() if line.strip()]
     if not paths:
         return True, "nothing has changed since (the evidence commit adds no code)"
-    if all(p.startswith(("evidence/", "docs/EVIDENCE")) for p in paths):
+    # `tests/trap_pack/RESULTS.md` is written by the judge run too, so it is evidence even though it sits
+    # with the tests. Without it here the freshness check flags staleness on every commit that includes a
+    # judge run -- an alarm that fires every time is one that gets ignored.
+    GENERATED = ("evidence/", "docs/EVIDENCE", "tests/trap_pack/RESULTS.md")
+    if all(p.startswith(GENERATED) for p in paths):
         return (
             True,
             f"only evidence has changed since ({len(paths)} file(s)), so the judged code is this code",

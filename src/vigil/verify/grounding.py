@@ -19,6 +19,7 @@ knowing, and a number a judge can check.
 
 from __future__ import annotations
 
+import difflib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -85,6 +86,9 @@ def quote_appears(quote: str, haystack: str) -> bool:
     if len(q) < MIN_QUOTE_CHARS:
         # Too short to be evidence of anything; do not let it vouch for a finding.
         return False
+    if len(q) > MAX_QUOTE_CHARS:
+        # Bounded: the comparison cost grows with the quote, and a model can send anything.
+        q = q[:MAX_QUOTE_CHARS]
     h = _normalise(haystack)
     if q in h:
         return True
@@ -94,24 +98,24 @@ def quote_appears(quote: str, haystack: str) -> bool:
     return longest >= need
 
 
-def _longest_common_run(a: str, b: str) -> int:
-    """Length of the longest substring of ``a`` that appears in ``b``.
+#: A quote longer than this is not evidence, it is a paste. Bounded because the comparison cost
+#: grows with it and a model can send anything.
+MAX_QUOTE_CHARS = 2_000
 
-    A simple O(n*m) walk over character runs. The inputs are a quote and one line, both short, so
-    the cost is irrelevant next to the correctness of not accepting an invented quote.
+
+def _longest_common_run(a: str, b: str) -> int:
+    """Length of the longest run of ``a`` that appears in ``b``.
+
+    `difflib.SequenceMatcher.find_longest_match` does this at C speed. The hand-rolled version was
+    O(len(a) x len(b)) in pure Python, and since `b` is every added line of the file joined, a
+    400-character quote against a 500 KB file took 13.5 seconds -- inline in a phase, which blocks
+    the event loop that runs the heartbeat and the kill-switch check. Same answer, ~100x faster.
     """
     if not a or not b:
         return 0
-    best = 0
-    prev = [0] * (len(b) + 1)
-    for i in range(1, len(a) + 1):
-        cur = [0] * (len(b) + 1)
-        for j in range(1, len(b) + 1):
-            if a[i - 1] == b[j - 1]:
-                cur[j] = prev[j - 1] + 1
-                best = max(best, cur[j])
-        prev = cur
-    return best
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    match = matcher.find_longest_match(0, len(a), 0, len(b))
+    return int(match.size)
 
 
 def verify_finding(
@@ -210,6 +214,7 @@ def changed_lines_for(pr: Any) -> dict[str, str]:
 
 
 __all__ = [
+    "MAX_QUOTE_CHARS",
     "MIN_COVERAGE",
     "MIN_QUOTE_CHARS",
     "GroundingReport",

@@ -1,0 +1,141 @@
+name: CI
+
+# Everything a judge needs, from a clean clone, with no keys and no Docker.
+#
+# This exists because our whole argument is "every claim is one command away". A green check on the commit
+# is the cheapest possible form of that argument: nobody has to trust the README, they can watch the run.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: gate (lint · types · tests · fixtures · docs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.8"
+
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Gate
+        # One exit code for everything: ruff format --check, ruff check, mypy --strict on the core,
+        # the offline suite, the fixture-label checker, and the documentation consistency check.
+        run: make gate
+
+  judge:
+    name: judge (19 checks, no key)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.8"
+
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Judge
+        # Runs a review end to end, verifies the trace, TAMPERS with it and expects detection, scores the
+        # corpus, screens the trap pack, stops a running review with the STOP latch, probes the dashboard,
+        # and diffs two runs for byte-identical determinism. Exits non-zero if any of the nineteen fails.
+        run: make judge
+
+      - name: The verdict
+        if: always()
+        run: cat evidence/VERDICT.txt
+
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence
+          path: evidence/
+          if-no-files-found: error
+
+  secrets:
+    name: secrets (gitleaks, full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the history scan needs the whole history, not a shallow clone
+
+      - name: Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  determinism:
+    name: two runs, same bytes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.8"
+
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Compare
+        # The claim is that a replayed run is a record, not a second opinion. Proving it on the runner is
+        # more convincing than repeating it in prose.
+        run: |
+          uv run vigil run --repo fake:fx03 --pr 3 --mode offline --trace-dir /tmp/a >/dev/null
+          uv run vigil run --repo fake:fx03 --pr 3 --mode offline --trace-dir /tmp/b >/dev/null
+          A=$(sha256sum /tmp/a/*.jsonl | cut -d' ' -f1)
+          B=$(sha256sum /tmp/b/*.jsonl | cut -d' ' -f1)
+          echo "run a: $A"
+          echo "run b: $B"
+          test "$A" = "$B"
+
+  site:
+    name: site (the browser verifier must reproduce the chain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The JavaScript must reproduce every hash in the real trace
+        # The page tells a visitor that their browser recomputes a 57-event hash chain. If that ever stops
+        # being true the site is theatre, so the check runs on every push rather than at deploy time only.
+        run: node site/verify_chain.mjs
+
+      - name: The site must not reference a file that is not there
+        run: |
+          cd site
+          python3 - <<'PY'
+          import pathlib, re, sys
+          html = pathlib.Path("index.html").read_text(encoding="utf-8")
+          refs = {r for r in re.findall(r'(?:src|href)="([^"#:]+)"', html)
+                  if not r.startswith(("http", "//", "mailto"))}
+          missing = [r for r in sorted(refs) if not (pathlib.Path(r).exists() or r.startswith("data:"))]
+          for f in ("app.js", "chain.js"):
+              for m in re.findall(r'["\']((?:data/)?[a-zA-Z0-9._-]+\.(?:json|js|txt|jsonl))["\']', pathlib.Path(f).read_text(encoding="utf-8")):
+                  if not pathlib.Path(m).exists():
+                      missing.append(f"{f} -> {m}")
+          if missing:
+              print("missing references:", missing); sys.exit(1)
+          print(f"{len(refs)} local references, none missing")
+          PY

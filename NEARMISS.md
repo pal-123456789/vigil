@@ -166,3 +166,116 @@ not the venv interpreter.
 
 **The lesson.** When a long-running process "does not start", check that your observation method can
 observe a *working* long-running process before you debug the process.
+
+---
+
+## 8. A policy guard that existed and could never run
+
+**What happened.** Two rules that protect the review were dead code:
+
+```python
+payload = args if isinstance(args, dict) else {}
+event = str(payload.get("event") or REVIEW_EVENT).upper()
+```
+
+`Dispatcher.dispatch` validates a tool's arguments into a pydantic **model** before the policy engine
+sees them. So `isinstance(args, dict)` was always `False`, `payload` was always `{}`, and both guards
+returned "this is fine" for every input. A review of sixty comments passed a configured cap of twelve,
+and the engine contradicted itself about its own input shape: `_already_denied` expected a model while
+these two expected a dict.
+
+**Why the tests did not catch it.** `tests/policy/` was an empty directory. The behaviour was reachable
+only by driving the real dispatcher, and nothing did.
+
+**How it was found.** A separate agent, told to break the code rather than to review it, drove the real
+`Dispatcher` and printed `isinstance(args, dict)`.
+
+**The lesson I would write up.** "The guard is implemented" and "the guard runs" are different claims,
+and only the second one matters. A guard whose behaviour depends on the *shape* of its input is a guard
+that can be switched off by a refactor somewhere else entirely — which is exactly what happened. It
+reads both shapes now, and there are eighteen tests where there were none.
+
+---
+
+## 9. The output cap bounded what was reported, not what was allocated
+
+**What happened.** `ProcessSandbox.exec` called `proc.communicate()`, which buffers **every byte** of
+both pipes in the parent, and only then applied `clip_output`:
+
+```
+max_output=2000 -> returned stdout chars: 2000   (looks bounded)
+the child emitted 60 MB; all of it was read into the parent before clip_output ran
+parent peak RSS before=28736 KB after=142668 KB delta=111.3 MB
+```
+
+Untrusted test code — the sandbox's entire purpose — could exhaust the agent's memory with a print
+loop, and the code carried a comment claiming "output is bounded".
+
+**The fix and its own bug.** Output is now read in bounded chunks that keep the tail. That fix
+immediately introduced a second, quieter lie: `clip_output` then never cut anything, so `truncated`
+reported `False` while 20 MB had been discarded. The flag now comes from the reader that does the
+discarding.
+
+**The lesson.** A resource limit applied *after* the resource is consumed is not a limit. And when you
+move where a limit is enforced, every value derived from it has to move too — I found the second bug
+only because I re-measured `truncated` after fixing the first.
+
+---
+
+## 10. Thirteen seconds inside the event loop
+
+**What happened.** `_longest_common_run` was a hand-rolled quadratic DP in pure Python, and its own
+docstring justified the cost:
+
+> *A simple O(n*m) walk over character runs. The inputs are a quote and one line, both short, so the
+> cost is irrelevant next to the correctness of not accepting an invented quote.*
+
+The inputs are not both short. The haystack is `changed_lines_for`, which joins **every added line of
+the file**:
+
+```
+q=400 h=10000   -> False in  0.455s
+q=400 h=100000  -> False in  4.340s
+q=400 h=500000  -> False in 13.510s
+```
+
+**Why that is worse than slowness.** `verify_findings` is called inline from `AnalyzePhase`, so that
+time runs on the event loop — the same loop that runs the heartbeat and checks the kill switch. A slow
+enough comparison is also a **slow kill switch**, which is a safety property, not a performance one.
+
+**The fix.** `difflib.SequenceMatcher.find_longest_match` computes the same thing at C speed: the same
+five verdicts, and the 500 KB case in 57.7 ms. A 234× improvement from deleting code and calling the
+standard library.
+
+**The lesson.** A comment that justifies a cost with "the inputs are small" is a claim about the
+*callers*, and it belongs next to the callers. This one was wrong, and it was wrong for months in a
+form that looked like diligence.
+
+---
+
+## 11. I fixed a bug and introduced a worse one, and the integration test caught it in one run
+
+**What happened.** `R-REVIEW-ONCE` was unreachable because it read `counters["reviews_submitted"]`
+while the dispatcher writes `counters[spec.name]`. I changed it to count `stage_review` and considered
+it fixed. The next end-to-end run:
+
+```
+ACT       stage_review   ALLOW R-REVIEW
+ACT       review_staged  {"review_id": "rev_1"}
+SUMMARIZE submit_review  DENY R-REVIEW-ONCE   "already reviewed this head"
+```
+
+The rule now denied the submit of **the review the run had just staged**. A run could stage a review
+and never publish it — a worse failure than the one I had set out to fix, because it fails silently
+and looks like a policy decision.
+
+**The real distinction.** The two tools have genuinely different limits, and conflating them was the
+mistake: `submit_review` is bounded by reviews already **submitted**, `stage_review` by reviews already
+**staged**. Both counters are now carried on `PolicyContext` and the rule branches on which tool it is
+judging.
+
+**The lesson.** The tests I had written for the first bug all passed, because they tested the predicate
+in isolation with hand-made context. Only the integration run — the real dispatcher, the real phases,
+the real forge — could show that the *sequence* was now impossible. Unit tests prove a rule does what
+it says; they cannot prove the sequence still completes.
+

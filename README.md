@@ -2,6 +2,12 @@
 
 # 🔍 Vigil
 
+**▶ Browse the project as a site: <https://pal-123456789.github.io/vigil/>** — the sealed trace, the
+labelled corpus, the ablation table and the tamper bench, without cloning anything. The site recomputes
+the trace's 57-event hash chain **in your browser**; a Tamper button breaks one byte and shows the chain
+fail. Every number on it carries the command that produced it.
+
+
 **An autonomous GitHub pull-request reviewer that reviews, proves, and never merges.**
 
 It reads a pull request, screens it for prompt injection, finds defects with deterministic

@@ -798,13 +798,27 @@
     /* seal panel */
     var sealBody = $('#seal-body');
     sealBody.innerHTML = '';
-    var sealRows = [
-      ['present at', 'seq ' + (seal.event_seq !== undefined ? seal.event_seq : '—')],
-      ['n_events', String(demo.meta.seal.n_events)],
-      ['head_hash', demo.meta.seal.head_hash.slice(0, 20) + '…'],
-      ['key_kind', demo.meta.seal.key_kind],
-      ['sig', JSON.stringify(demo.meta.seal.sig)],
-    ];
+    // The rows are read from the seal THAT IS IN THE CURRENT VIEW. They used to come from
+    // `demo.meta.seal` -- the original trace captured at init -- so appending an event left the panel
+    // showing the original's n_events and head_hash while the verdict said "seal absent". Two
+    // contradictory answers on one screen, which reads as a broken panel even when the verdict is right.
+    function sealRow(label, value) {
+      sealBody.appendChild(el('div', { class: 'seal-row' }, [
+        el('span', { text: label }),
+        el('span', { text: value }),
+      ]));
+    }
+    if (!seal.present) {
+      sealBody.appendChild(el('p', { class: 'seal-flag bad',
+        text: 'No seal event in this file, so the seal checks below cannot run. That is an absence, ' +
+          'not a failure of the chain.' }));
+    } else {
+      sealRow('present at', 'seq ' + (seal.event_seq !== undefined ? String(seal.event_seq) : '—'));
+      sealRow('n_events', String(seal.seal.n_events));
+      sealRow('head_hash', String(seal.seal.head_hash).slice(0, 20) + '…');
+      sealRow('key_kind', String(seal.seal.key_kind));
+      sealRow('sig', seal.seal.sig ? 'present' : 'empty');
+    }
     sealRows.forEach(function (pair) {
       sealBody.appendChild(el('div', { class: 'seal-row' }, [
         el('span', { text: pair[0] }),
@@ -812,7 +826,7 @@
       ]));
     });
     if (!seal.present) {
-      sealBody.appendChild(el('p', { class: 'seal-flag bad', text: 'no seal event in the file' }));
+      /* already reported above; nothing further to claim about this seal */
     } else if (seal.ok) {
       sealBody.appendChild(el('p', { class: 'seal-flag ok',
         text: 'The seal agrees with this trace: ' + seal.seal.n_events +
@@ -820,9 +834,15 @@
     } else {
       sealBody.appendChild(el('p', { class: 'seal-flag bad', text: seal.notes.join(' ') }));
     }
-    sealBody.appendChild(el('p', { class: 'seal-flag note', text:
-      'Unsigned: key_kind is "' + demo.meta.seal.key_kind + '" and sig is empty, so there is no ' +
-      'signature to check. Integrity since sealing, never authorship.' }));
+    if (seal.present) {
+      sealBody.appendChild(el('p', { class: 'seal-flag note', text:
+        seal.seal.sig
+          ? 'Signed with key_kind "' + seal.seal.key_kind + '". A signature proves the seal was made by ' +
+            'the holder of that key.'
+          : 'Unsigned: key_kind is "' + seal.seal.key_kind + '" and sig is empty, so there is no ' +
+            'signature to check. Integrity since sealing, never authorship.' }));
+    }
+
 
     /* announce */
     var source = $('#demo-source');

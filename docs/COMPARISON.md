@@ -144,7 +144,8 @@ reason        line 22: hash mismatch (content was altered)
 ```
 
 *Limit:* tamper-**evident**, not tamper-**proof**. Anyone can rewrite a whole trace; what they cannot
-do is rewrite it quietly, because the head hash is published in the review body. The same run's
+do is rewrite it quietly and leave the seal consistent: the run id is published in the review
+body as `<!-- vigil:run=... -->`, and the chain plus the seal are what tie a trace to a run. The same run's
 pristine trace verifies `OK`.
 
 ### 4. A running review can be stopped, and the stop is recorded

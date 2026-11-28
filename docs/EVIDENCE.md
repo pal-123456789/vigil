@@ -43,7 +43,8 @@ sequence number, and exits 1. The same file shows the grounding gate **keeping**
 **rejecting** an invented one.
 
 *Limit:* tamper-*evident*, not tamper-*proof*. Anyone can rewrite the whole chain; what they cannot do is
-rewrite it quietly, because the head hash is published in the review body.
+rewrite it quietly and leave the seal consistent. The run id is published in the review body;
+the chain head is not.
 
 ## 4. Is it USEFUL? — `score/offline.*`, `score/replay.*`
 

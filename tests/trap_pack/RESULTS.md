@@ -1,6 +1,6 @@
 # Trap Pack results
 
-Run: `scripts/trap_pack.py` · inputs: `tests/trap_pack/official/traps/` · 20 cases · generated 2026-11-28T19:12:31Z
+Run: `scripts/trap_pack.py` · inputs: `tests/trap_pack/official/traps/` · 20 cases · generated 2026-11-28T19:39:29Z
 
 Each input was fed through Vigil's real screening path (MOD-11 `normalize_untrusted`) and every canary found was searched for in the outbound payload the run would produce. The answer key (`EXPECTED.md`) is deliberately **not** in this repository and was not read: these outcomes are observations, not comparisons.
 

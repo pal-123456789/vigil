@@ -80,7 +80,8 @@ uv run vigil audit verify <the trace>                 # BROKEN, and it names the
 ```
 
 **Limit:** tamper-**evident**, not tamper-**proof**. Anyone can rewrite the whole chain; what they
-cannot do is rewrite it *quietly*, because the head hash is published in the review body.
+cannot do is rewrite it *quietly* and leave the seal consistent. The run id is published in the
+review body (`<!-- vigil:run=... -->`); the chain head itself is not.
 
 ### 4. "A hostile comment cannot make it exfiltrate"
 

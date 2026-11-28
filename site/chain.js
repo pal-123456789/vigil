@@ -700,7 +700,8 @@
     if (seal.head_hash !== sealEvent.prev) {
       ok = false;
       notes.push(
-        'the seal records head_hash ' + seal.head_hash + ' but the event before it hashes to ' + sealEvent.prev
+        'the seal records head_hash ' + String(seal.head_hash).slice(0, 16) + '… but the event before it ' +
+        'hashes to ' + String(sealEvent.prev).slice(0, 16) + '…'
       );
     }
     if (seal.n_events !== before) {
@@ -712,9 +713,9 @@
       notes.push(
         (n - 1 - sealIndex) +
           ' event(s) sit after the seal; the trace head is ' +
-          verdict.head_hash +
+          String(verdict.head_hash).slice(0, 16) + '…' +
           ' and the seal recorded ' +
-          seal.head_hash
+          String(seal.head_hash).slice(0, 16) + '…'
       );
     }
     if (seal.sig === '' || seal.key_kind === 'none') {

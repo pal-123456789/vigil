@@ -271,6 +271,6 @@ the review is staged as PENDING, so a stop between stage and submit publishes no
   greps for "N passed". **Do not say "the whole test suite passes"**; say "the offline suite runs, and
   two tests in the new demo package are failing".
 - Tamper-**evident**, not tamper-**proof**: anyone can rewrite the whole chain; they cannot rewrite it
-  quietly, because the head hash is in the review body.
+  quietly and leave the seal consistent. The run id is in the review body; the chain head is not.
 - The event count is stable only when the latch is clear: replay is **57 events**, offline is **56**.
   Re-run the commands in this file if HEAD moves, and re-read every number from your own take.

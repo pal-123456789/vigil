@@ -1699,3 +1699,93 @@ table.data tr.is-bad-arm td { background: rgba(224, 112, 95, 0.055); }
 /* One document, with a consistent vertical rhythm. */
 .review-card { display: grid; }
 .review-card .review-meta { margin-bottom: 0.35rem; }
+
+/* --------------------------------------------------------------------------
+   Layout corrections found by looking at the rendered page.
+
+   1. A grid column of `1fr` has an implicit `min-width: auto`, so a child that
+      refuses to shrink -- a `<pre>` of fixed-width output -- steals width from
+      its sibling. The review card was squeezed to ~230px while the terminal took
+      the rest. `minmax(0, 1fr)` lets both columns shrink and share.
+   2. The global `h4` is a micro-label (uppercase, wide tracking). A section
+      sub-heading is not a micro-label, so `.review-sub` opts out of it.
+   -------------------------------------------------------------------------- */
+@media (min-width: 56rem) {
+  .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.grid-2 > *, .grid-3 > * { min-width: 0; }
+.review-card { min-width: 0; }
+.review-card .review-findings li { align-items: baseline; }
+
+.review-sub {
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+  margin: 1.15rem 0 0.5rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+/* Long identifiers must wrap inside their own box rather than run past its edge. A flex child needs
+   min-width:0 before overflow-wrap can do anything, which is why the seal rows clipped. */
+.seal-box .seal-row { align-items: baseline; }
+.seal-box .seal-row span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.seal-flag {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.55;
+}
+.verdict-reason { word-break: break-word; }
+.seal-box { overflow: hidden; }
+.limit-inline { overflow-wrap: anywhere; }
+
+/* --------------------------------------------------------------------------
+   Footer corrections.
+
+   * `1fr` is shorthand for `minmax(auto, 1fr)`, so a long unbreakable token --
+     `github.com/pal-123456789/vigil`, `data/measurements.json` -- raises the
+     column's minimum and steals width from its siblings. `minmax(0, ...)` plus
+     `overflow-wrap` keeps the four columns the size they were designed to be.
+   * The first column has no `h4`, so its serif wordmark sat on a different line
+     from the uppercase labels beside it. Matching the line box fixes the row.
+   * The note was a short paragraph floating in a wide empty band. A hairline
+     across the full width makes that space read as deliberate rather than left
+     over.
+   -------------------------------------------------------------------------- */
+@media (min-width: 68rem) {
+  .footer-grid { grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr)); }
+}
+.footer-grid > * { min-width: 0; }
+.footer li, .footer a, .wordmark-footer { overflow-wrap: anywhere; }
+
+.wordmark-footer {
+  font-size: 1.05rem;
+  line-height: 1.16;
+  margin: 0 0 0.55rem;
+}
+.footer-tagline {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  max-width: 26ch;
+  margin: 0;
+}
+
+.footer-note {
+  max-width: none;
+  padding-top: clamp(1.2rem, 2.6vw, 1.8rem);
+  border-top: 1px solid var(--line);
+  text-wrap: pretty;
+}
+@media (min-width: 68rem) {
+  .footer-note { max-width: 62ch; }
+}

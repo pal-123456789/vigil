@@ -209,12 +209,6 @@ class TraceTailer:
         """The runs this tailer has read, newest activity first."""
         return sorted(self.seen_runs.values(), key=lambda r: str(r.get("ts", "")), reverse=True)
 
-    def runs(self) -> list[dict[str, Any]]:
-        """The runs this tailer has read, newest activity first."""
-        return sorted(
-            self.seen_runs.values(), key=lambda r: str(r.get("ts", "")), reverse=True
-        )
-
     # -- lifecycle -------------------------------------------------------------
     def reset(self) -> None:
         """Forget every offset, so a replay re-reads from the start."""

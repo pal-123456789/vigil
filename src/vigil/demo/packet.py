@@ -394,12 +394,57 @@ def check_evidence_matches_head(root: Path) -> Finding:
         return Finding(EVIDENCE_VERDICT, True, f"not checked: {unavailable}; the evidence names {named}")
     if _same_commit(named, head):
         return Finding(EVIDENCE_VERDICT, True, f"evidence names {named}, which is HEAD ({head})")
+
+    # Evidence cannot name the commit that ADDS it, so the judged commit is normally an earlier one. That
+    # is only acceptable when every commit since then touched NOTHING BUT evidence -- then the code that
+    # was judged is the code that is here. Anything else is genuinely stale.
+    #
+    # Without this the check reports a false failure on every commit that includes its own evidence, which
+    # is what it did: I chased this alarm three times before noticing the check was the problem.
+    only_evidence, detail = _only_evidence_changed(Path(root), named)
+    if only_evidence:
+        return Finding(EVIDENCE_VERDICT, True, f"evidence names {named}; {detail}")
+
     return Finding(
         EVIDENCE_VERDICT,
         False,
         f"stale: the evidence names {named} but HEAD is {head} -- the recorded run is not this code; "
         f"re-run `make judge` at HEAD",
     )
+
+
+def _only_evidence_changed(root: Path, recorded: str) -> tuple[bool, str]:
+    """Whether every path changed between ``recorded`` and HEAD is evidence.
+
+    Returns ``(True, detail)`` when the difference is evidence only, and ``(False, "")`` otherwise --
+    including when git cannot answer, because an unverifiable shortcut must not be taken.
+    """
+    import subprocess
+
+    try:
+        # S603/S607 are suppressed deliberately: the argv is fixed with no shell and no interpolation
+        # from the caller, and resolving `git` to an absolute path would break on every machine that
+        # keeps it somewhere else -- which is most of them.
+        result = subprocess.run(  # noqa: S603 S607
+            ["git", "diff", "--name-only", f"{recorded}..HEAD"],  # noqa: S607 - see the comment above
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return False, ""
+    if result.returncode != 0:
+        return False, ""
+    paths = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    if not paths:
+        return True, "nothing has changed since (the evidence commit adds no code)"
+    if all(p.startswith(("evidence/", "docs/EVIDENCE")) for p in paths):
+        return (
+            True,
+            f"only evidence has changed since ({len(paths)} file(s)), so the judged code is this code",
+        )
+    return False, ""
 
 
 __all__ = [

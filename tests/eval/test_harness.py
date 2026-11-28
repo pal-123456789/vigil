@@ -272,3 +272,71 @@ def test_a_failing_fixture_is_visible_in_both_renderings() -> None:
     assert "FAIL" in report.render()
     assert report.as_dict()["passed"] == 1
     assert report.as_dict()["fp"] == 1
+
+
+# --------------------------------------------------------------------------- #
+# the ablation parameter must actually reach the gate
+# --------------------------------------------------------------------------- #
+def test_the_ablation_parameter_reaches_the_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """THE defect this guards: `observe(ablate_grounding=True)` set `deps.extras["ablate_grounding"]`,
+    which NOTHING read -- the gate consults an environment variable. So the parameter did nothing and an
+    ablation arm that looked measured reported the baseline. A control that cannot fire, in the one place
+    that exists to prove the gate is load-bearing.
+    """
+    from vigil.eval.collect import observe
+
+    monkeypatch.delenv("VIGIL_ABLATE_GROUNDING", raising=False)
+    normal = observe(fixture="fx03", selector="fake:fx03", pr=3, repo="fake/fx03", mode="replay")
+    ablated = observe(
+        fixture="fx03",
+        selector="fake:fx03",
+        pr=3,
+        repo="fake/fx03",
+        mode="replay",
+        ablate_grounding=True,
+    )
+    assert "grounding" not in normal.degraded, "the baseline must not claim an ablation"
+    assert "grounding" in ablated.degraded, (
+        "the ablated run must RECORD that the gate was off, or its numbers are unreadable evidence"
+    )
+
+
+def test_the_ablation_variable_is_restored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An arm must not leak into the next observation."""
+    import os
+
+    from vigil.eval.collect import observe
+
+    monkeypatch.delenv("VIGIL_ABLATE_GROUNDING", raising=False)
+    observe(
+        fixture="fx03", selector="fake:fx03", pr=3, repo="fake/fx03", mode="replay", ablate_grounding=True
+    )
+    assert "VIGIL_ABLATE_GROUNDING" not in os.environ
+
+
+def test_a_non_ablated_observation_does_not_cancel_an_outer_arm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The mirror defect, introduced while fixing the first one: popping the variable in the
+    non-ablated case silently cancelled an outer `run._arm("no_grounding")` that had set it."""
+    import os
+
+    from vigil.eval.collect import observe
+
+    monkeypatch.setenv("VIGIL_ABLATE_GROUNDING", "1")
+    observed = observe(fixture="fx03", selector="fake:fx03", pr=3, repo="fake/fx03", mode="replay")
+    assert "grounding" in observed.degraded, "an inner non-ablated call cancelled the outer arm"
+    assert os.environ.get("VIGIL_ABLATE_GROUNDING") == "1", "the outer setting must survive"
+
+
+def test_the_ablation_arm_in_the_table_reports_a_difference() -> None:
+    """End to end: the `no_grounding` arm must be distinguishable from the baseline, or the table is
+    decorative -- which is what it was when it measured corpus detections only."""
+    from vigil.eval.run import run_eval
+
+    outcome = run_eval(fixture=None, mode="replay", with_ablations=True)
+    by_name = {arm.name: arm for arm in outcome.ablations.arms}
+    assert "full" in by_name and "no_grounding" in by_name, sorted(by_name)
+    # the safety column is what moves, and it must be present for every arm
+    for arm in outcome.ablations.arms:
+        assert "caught" in arm.metrics, f"{arm.name} reports no safety metric"

@@ -11,6 +11,7 @@ summary cannot detect the agent being wrong about itself.
 from __future__ import annotations
 
 import asyncio
+import os
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -76,10 +77,14 @@ def observe(
             trace_path = Path(trace_dir) / f"{fixture}.jsonl"
 
         deps = ToolDeps(forge=forge)
-        if ablate_grounding:
-            # Disable the gate AT ITS SEAM: every model finding is accepted, as if the verifier did not
-            # exist. The rest of the pipeline is untouched, so the arm measures the gate and not a flag.
-            deps.extras["ablate_grounding"] = True
+        # NOTE on the ablation mechanism. This used to set `deps.extras["ablate_grounding"]`, which
+        # NOTHING read -- the gate consults the environment variable `VIGIL_ABLATE_GROUNDING`, so the
+        # parameter did nothing and an arm that looked measured reported the baseline. A parameter
+        # nothing consults is the "cannot fire" defect in its purest form.
+        #
+        # There is now ONE mechanism: the environment variable, set just below for the duration of the
+        # run and restored afterwards. `eval/run._arm` uses the same variable, so the two cannot drift.
+        _ABLATE_VAR = "VIGIL_ABLATE_GROUNDING"  # noqa: N806 - a local constant reads better here
 
         wired = build_run(
             settings=load_settings({}),
@@ -90,7 +95,22 @@ def observe(
             trace_path=trace_path,
         )
         t0 = time.monotonic()
-        summary = asyncio.run(wired.drive())
+        # Touch the environment ONLY when this call is the one asking for the ablation. My first version
+        # popped the variable in the non-ablated case, which silently cancelled an outer
+        # `run._arm("no_grounding")` that had set it -- fixing one defect and creating its mirror, which
+        # is the pattern the second audit pass exists to catch.
+        previous = os.environ.get(_ABLATE_VAR) if ablate_grounding else None
+        if ablate_grounding:
+            os.environ[_ABLATE_VAR] = "1"
+        try:
+            summary = asyncio.run(wired.drive())
+        finally:
+            if ablate_grounding:
+                # restore exactly what was there, including "nothing"
+                if previous is None:
+                    os.environ.pop(_ABLATE_VAR, None)
+                else:
+                    os.environ[_ABLATE_VAR] = previous
         out.wall_s = time.monotonic() - t0
 
         state = wired.ctx.state

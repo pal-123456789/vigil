@@ -195,11 +195,11 @@
           <li><span class="sev sev-high">high</span> <strong>SQL built by string concatenation</strong> — <code>src/app/users.py:12</code></li>
           <li><span class="sev sev-low">low</span> <strong>is_admin raises AttributeError on None or non-dict user</strong> — <code>src/app/users.py:17</code></li>
         </ul>
-        <p class="review-sub">### What was not checked</p>
+        <h4 class="review-sub">What was not checked</h4>
         <ul class="review-findings">
-          <li><strong>verify</strong>: the sandbox was unavailable, so the tests were NOT run</li>
-          <li>Cost of this run: $0.0000</li>
+          <li><strong>verify</strong> — the sandbox was unavailable, so the tests were <em>not</em> run</li>
         </ul>
+        <p class="review-cost">Cost of this run: <strong>$0.0000</strong></p>
         <p class="review-foot">Vigil reviews and never merges. Every decision is in the sealed trace for this run; <code>vigil audit verify</code> checks it.</p>
         <p class="review-tag">&lt;!-- vigil:run=r_86d12953dd4174b8 --&gt;</p>
       </div>
@@ -400,17 +400,25 @@
         head is what closes that gap. This trace has none.
       </p>
     </article>
-    <article class="note note-warn">
-      <h3>What we found while building this</h3>
-      <p>
-        Append a fabricated event <em>and</em> recompute its link, and
-        <code>vigil audit verify</code> still prints <code>OK … events 58</code>. It re-walks the
-        links but never compares the seal's recorded <code>head_hash</code> and
-        <code>n_events</code> with the trace they sit in. The seal panel above performs that
-        comparison, which is why the fourth button exists and why it is labelled honestly.
-      </p>
-      <p class="checkline"><span class="check-key">check it</span><code>node site/verify_chain.mjs</code></p>
-    </article>
+      <article class="note note-warn">
+        <h3>What we found, and what it cost</h3>
+        <p>
+          The seal used to be recorded and never checked: <code>sealed: true</code> meant only that a seal
+          line existed. A trace whose seal declared the wrong event count, or that carried an event
+          appended after the seal, verified exactly like a genuine one — and this page used to say the CLI
+          missed it.
+        </p>
+        <p>It does not any more. Appending a fabricated event and recomputing its link now prints:</p>
+        <pre class="term term-short"><code>BROKEN   events 58
+first bad seq 56
+reason   event after the seal (seal at seq 56, last event at seq 57)
+exit 1</code></pre>
+        <p>
+          The seal panel above runs the same three comparisons in this browser — position, declared count,
+          and signature when one exists — which is why the fourth button is worth pressing.
+        </p>
+        <p class="checkline"><span class="check-key">check it</span><code>node site/verify_chain.mjs</code></p>
+      </article>
   </div>
 </section>
 

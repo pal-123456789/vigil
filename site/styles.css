@@ -1672,3 +1672,30 @@ table.data tr.is-bad-arm td { background: rgba(224, 112, 95, 0.055); }
   .term, .review-card, .demo, .picker-view { border-color: #bbb; background: #fff; color: #111; }
   a { color: #111; }
 }
+/* The review section: the heading is a heading, the notice is a list, and the cost sits on its own line
+   rather than pretending to be a finding. */
+.review-sub {
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text);
+  margin: 1.15rem 0 0.5rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+.review-cost {
+  margin: 0.5rem 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.review-cost strong { color: var(--muted); font-weight: 600; }
+
+/* Two or three lines of real output, not a scroll box. */
+.term-short { max-height: none; }
+.term-short code { display: block; white-space: pre; }
+
+/* One document, with a consistent vertical rhythm. */
+.review-card { display: grid; }
+.review-card .review-meta { margin-bottom: 0.35rem; }

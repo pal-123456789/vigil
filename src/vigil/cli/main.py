@@ -54,6 +54,13 @@ def run(
     sandbox: Annotated[
         bool, typer.Option("--sandbox", help="run the tests in the sandbox when one is available")
     ] = False,
+    shadow: Annotated[
+        bool,
+        typer.Option(
+            "--shadow",
+            help="compose the review and write NOTHING; the forge is replaced with one that cannot write",
+        ),
+    ] = False,
     tree: Annotated[
         Path | None, typer.Option(help="a checkout to test in the sandbox (with --sandbox)")
     ] = None,
@@ -73,6 +80,14 @@ def run(
         deps, resolved_head, resolved_repo = _build_deps(repo, mode, settings, trace_dir)
         if sandbox:
             _attach_sandbox(deps, tree)
+        shadow_forge = None
+        if shadow:
+            # Structural, not a flag: the forge a phase holds cannot write. A `--shadow` boolean that
+            # the dispatcher consulted would be a guarantee the next refactor can remove.
+            from vigil.shadow.forge import ShadowForge
+
+            shadow_forge = ShadowForge(deps.forge)
+            deps.forge = shadow_forge
         trigger = Trigger(
             kind="cli",
             # `fake:fx03` selects a fixture; the run then uses that fixture's real repo id, because
@@ -102,6 +117,22 @@ def run(
             typer.echo(json.dumps(summary, indent=2, sort_keys=True))
         else:
             _print_outcome(wired.ctx.state)
+            if shadow_forge is not None:
+                from vigil.shadow.render import render_shadow, write_shadow
+
+                payload = shadow_forge.summary()
+                out_dir = trace_dir or Path.cwd()
+                md, js = write_shadow(out_dir, payload)
+                typer.secho(
+                    f"shadow     {payload['writes_attempted']} write(s) recorded, none performed",
+                    fg=typer.colors.CYAN,
+                    bold=True,
+                )
+                typer.echo(f"           {md}")
+                typer.echo(f"           {js}")
+                if not json_out:
+                    typer.echo()
+                    typer.echo(render_shadow(payload))
             _print_summary(summary)
         raise typer.Exit(code=0 if summary["chain_ok"] else 2)
     except VigilError as exc:
@@ -508,6 +539,145 @@ def monitor(
     trace_dir = traces or Path(getattr(settings, "vigil_trace_dir", None) or home / "traces")
     typer.echo(f"Mission Control on http://127.0.0.1:{port}  (traces: {trace_dir})")
     serve(host="127.0.0.1", port=port, bus=bus, manager=manager, traces_dir=trace_dir, home=home)
+
+
+class _FixtureWatchForge:
+    """A `WatchForge` over the bundled fixtures, so `vigil watch` runs with no credentials.
+
+    The watcher needs one method, and a fixture forge does not have it because a fixture serves ONE
+    pull request. This lists the bundled fixtures as if they were open pull requests, which is enough to
+    demonstrate the trigger end to end and to test it. A real forge implements the same one-method
+    protocol; nothing here is a stub of a write, because the protocol has no write to stub.
+    """
+
+    def __init__(self, names: list[str]) -> None:
+        self.names = list(names)
+        self.listed = 0
+
+    async def list_pull_requests(self) -> list[Any]:
+        from vigil.forge.fake import load_fixture
+
+        self.listed += 1
+        out: list[Any] = []
+        for name in self.names:
+            try:
+                fixture = load_fixture(name)
+            except Exception:  # noqa: BLE001 - an unreadable fixture is simply not listed
+                continue
+            # A minimal object exposing exactly what the watcher duck-types: repo, number, head.sha.
+            out.append(
+                type(
+                    "WatchPR",
+                    (),
+                    {
+                        "repository": type("R", (), {"full_name": fixture.repo})(),
+                        "number": fixture.pr,
+                        "head": type("H", (), {"sha": fixture.head_sha})(),
+                        "title": getattr(fixture, "title", ""),
+                        "draft": bool(getattr(fixture, "draft", False)),
+                        "files": [],
+                        "_fixture": fixture,
+                    },
+                )()
+            )
+        return out
+
+
+@app.command()
+def watch(
+    interval: Annotated[float, typer.Option(help="seconds between polls")] = 30.0,
+    max_runs: Annotated[int, typer.Option(help="stop after N reviews (0 = unlimited)")] = 0,
+    max_wall_s: Annotated[float, typer.Option(help="stop after N seconds (0 = unlimited)")] = 0.0,
+    fixtures: Annotated[
+        str, typer.Option(help="comma-separated fixture names to poll, for the keyless demo")
+    ] = "fx03,fx04,fx05",
+    mode: Annotated[str, typer.Option(help="offline | replay | live")] = "replay",
+    shadow: Annotated[bool, typer.Option("--shadow", help="compose each review and write nothing")] = False,
+) -> None:
+    """Run unattended: poll for pull requests and review each new push.
+
+    This is the plan's "hero trigger" -- the difference between an agent a human runs and an agent that
+    runs. Three properties make it safe to leave running, and each is enforced in `trigger/watch.py`:
+    one review per `(repo, pr, head_sha)` so a new push is reviewed and an unchanged head is not; a
+    failure in one review does not stop the next; and a kill during the inter-poll wait takes effect
+    immediately rather than after the interval.
+
+    A `STOP` file in the Vigil home halts it, because that is the channel that needs no server, no port
+    and no protocol.
+    """
+    import asyncio as _asyncio
+    import os as _os
+
+    from vigil.cancel import CancelRegistry
+    from vigil.config import load_settings
+    from vigil.models import Trigger
+    from vigil.runs import build_run
+    from vigil.runtime import ToolDeps
+    from vigil.trigger.watch import Watcher, WatchPolicy
+
+    settings = load_settings()
+    home = Path(_os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+    names = [n.strip() for n in fixtures.split(",") if n.strip()]
+    forge = _FixtureWatchForge(names)
+    cancels = CancelRegistry()
+    cancel = cancels.new_run("watch")
+
+    async def review(request: Any) -> str:
+        """One review, using the same pipeline as `vigil run`."""
+        fixture = getattr(request.snapshot, "_fixture", None)
+        repo = getattr(fixture, "repo", request.repo)
+        # A review needs a forge that can SERVE the pull request, and the watch forge cannot: it lists
+        # candidates and nothing more. Using it here made every review fail with 0 findings while the
+        # watcher reported a successful review -- a wiring defect that looked like a working trigger.
+        from vigil.forge.fake import FixtureForge
+
+        review_forge: Any = FixtureForge(fixture) if fixture is not None else forge
+        if shadow:
+            from vigil.shadow.forge import ShadowForge
+
+            review_forge = ShadowForge(review_forge)
+        wired = build_run(
+            settings=settings,
+            trigger=Trigger(
+                kind="watch",
+                repo=repo,
+                pr=request.pr,
+                head_sha=request.head_sha,
+                mode=mode,  # type: ignore[arg-type]
+            ),
+            deps=ToolDeps(forge=review_forge),
+            trace_path=home / "traces" / f"watch-{request.pr}-{request.head_sha[:8]}.jsonl",
+        )
+        summary = await wired.drive()
+        n = len(wired.ctx.state.findings)
+        return f"{summary.get('status')}, {n} finding(s)"
+
+    def on_event(event: Any) -> None:
+        colour = {"failed": typer.colors.RED, "halted": typer.colors.YELLOW}.get(
+            event.kind, typer.colors.CYAN
+        )
+        where = f"{event.repo}#{event.pr}" if event.pr else ""
+        typer.secho(f"  {event.kind:<9} {where:<18} {event.detail[:70]}", fg=colour)
+
+    watcher = Watcher(
+        forge=forge,
+        review=review,
+        policy=WatchPolicy(interval_s=interval, max_runs=max_runs, max_wall_s=max_wall_s),
+        cancel=cancel,
+        on_event=on_event,
+        home=home,
+    )
+    typer.secho(
+        f"watching {len(names)} fixture(s) every {interval:g}s  (STOP file halts it)",
+        fg=typer.colors.GREEN,
+        bold=True,
+    )
+    try:
+        _asyncio.run(watcher.run())
+    except KeyboardInterrupt:
+        typer.echo("interrupted")
+    typer.echo(f"\nstats: {json.dumps(watcher.stats(), sort_keys=True)}")
+    raise typer.Exit(code=0)
 
 
 @app.command("eval")

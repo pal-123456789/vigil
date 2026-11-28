@@ -419,27 +419,50 @@ async def test_a_kill_during_the_backoff_takes_effect_before_the_next_attempt() 
 
 
 async def test_the_token_is_checked_before_every_sleep() -> None:
-    """A kill between attempts must win over the backoff, not be delayed to the next attempt.
+    """The check must sit between computing the backoff and entering the sleep.
 
-    The first sleep completes and fires the token *during* it — the shape of a kill arriving while
-    the run is already inside a backoff — and the second sleep must never be awaited at all.  The
-    recorder distinguishes the two, so a loop that checked the token only at the top of each
-    attempt would still show the second sleep having started.
+    The spy records how many times the loop had already called ``check()`` when the sleeper was
+    entered: attempt 1 checks once before its call, so a loop with the pre-sleep check has called
+    it twice by then.  That count is the only honest way to see this rule — asserting merely that
+    the token stops the loop cannot distinguish a check before the sleep from one at the top of the
+    next attempt, which is exactly the "8 second nap after the kill" bug this rule forbids.
     """
     token = CancelToken(name="r_run")
-    entered: list[float] = []
+    checks = 0
+    checks_seen_in_sleep: list[int] = []
+
+    class SpyToken:
+        """A structural ``Cancellable`` that counts checks and delegates to a real token."""
+
+        @property
+        def fired(self) -> bool:
+            return token.fired
+
+        @property
+        def reason(self) -> str | None:
+            return token.reason
+
+        @property
+        def channel(self) -> str | None:
+            return token.channel
+
+        def check(self) -> None:
+            nonlocal checks
+            checks += 1
+            token.check()
+
+        async def wait(self) -> None:
+            await token.wait()
 
     class Killer:
         async def __call__(self, delay_s: float) -> None:
-            entered.append(delay_s)
-            if len(entered) == 1:
-                token.fire("operator", "cli")
+            checks_seen_in_sleep.append(checks)
+            token.fire("operator", "cli")  # the kill lands *inside* the first backoff
 
     fn = Flaky([TransientError("llm", 503)] * 5)
     with pytest.raises(Cancelled) as excinfo:
-        await with_retry(fn, policy=policy(attempts=5), cancel=token, sleep=Killer())
-    assert fn.calls == 1
-    assert entered == [1.0]  # sleep 2 was never awaited; the pre-sleep check refused it
+        await with_retry(fn, policy=policy(attempts=5), cancel=SpyToken(), sleep=Killer())
+    assert checks_seen_in_sleep == [2]  # one check before the attempt, one before the sleep
     assert excinfo.value.reason == "operator"
 
 

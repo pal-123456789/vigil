@@ -40,12 +40,12 @@ Dependencies point **one way only**. `tests/dx/test_layering.py` is the guard.
 |---|---|---|
 | **L0** | stdlib only | `errors`, `models`, `util/canon`, `util/ids`, `util/aio` |
 | **L1** | L0 | `config`, `protocols`, `events`, `clock`, `cancel`, `budget` |
-| **L2** | L0–L1 | `forge/*`, `llm/*`, `sandbox/*`, `trace/*`, `security/*` |
+| **L2** | L0–L1 | `forge/*`, `llm/*`, `sandbox/*`, `trace/*`, `security/*`, `reliability/*` |
 | **L3** | L0–L2 | `analyzers/*`, `review/*`, `policy/*`, `store/*`, `tools/*` |
 | **L4** | L0–L3 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` |
-| **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*` |
+| **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*`, `shadow/*` |
 
-**<!--V:modules-->87<!--/V:modules--> modules · <!--V:src_lines-->17,986<!--/V:src_lines--> lines · <!--V:tests-->467<!--/V:tests--> tests · <!--V:test_lines-->6,777<!--/V:test_lines--> test lines**
+**<!--V:modules-->96<!--/V:modules--> modules · <!--V:src_lines-->19,882<!--/V:src_lines--> lines · <!--V:tests-->627<!--/V:tests--> tests · <!--V:test_lines-->9,180<!--/V:test_lines--> test lines**
 
 A reason this matters practically: the whole pipeline can be driven by fakes with no network, no
 Docker and no keys, which is exactly what the test suite does in 2.4 seconds.
@@ -254,6 +254,27 @@ replaced, `NaN`/`Infinity` refused. If two runs of the same input produced diffe
 "byte-identical replay" would be a lie.
 
 ---
+
+## 9. What each package owns
+
+| Package | Layer | Owns | Does not own |
+|---|---|---|---|
+| `models` · `errors` · `util` | L0 | the data shapes, the exception taxonomy, canonical JSON | any I/O |
+| `protocols` · `events` · `config` · `clock` · `cancel` · `budget` | L1 | the interfaces, the event envelope, settings, the kill token | any implementation |
+| `forge` · `llm` · `sandbox` · `trace` · `security` | L2 | talking to the outside world, and recording it | any decision |
+| `analyzers` · `policy` · `review` · `store` · `tools` · `verify` | L3 | the deterministic rules, the rule table, composition, the ledger, **the grounding gate** | any orchestration |
+| `orchestrator` · `runtime` · `statemachine` · `dispatch` · `phases` · `runs` | L4 | drive order, the dispatcher, the phases | any rendering |
+| `cli` · `trigger` · `monitor` · `eval` · `shadow` | L5 | the surfaces a human or a process touches | any policy decision |
+
+Three of these are **safety structures rather than plumbing**, and each works by removing a capability
+instead of guarding one:
+
+* **`shadow/`** holds a forge that cannot write. Shadow mode is not a flag the dispatcher consults; it is
+  a different object, so a bug in a phase cannot post during a preview.
+* **`trigger/`** holds a `WatchForge` protocol with exactly one method — `list_pull_requests` — so a
+  watcher physically cannot write.
+* **`reliability/idem.py`** answers one question for a resuming run: may this effect be retried? `pending`
+  is `must_reconcile`, never retried, because that is how a review gets posted twice.
 
 ## 9. Known gaps
 

@@ -69,6 +69,12 @@ sealed      yes
 | `vigil doctor` | Environment readiness, in one screen |
 | `vigil monitor` | Mission Control: live phases, tool calls, cost, and the kill buttons |
 | `vigil kill --all` | Stop every running run now, from the CLI |
+| `vigil eval` | The evaluation harness: precision/recall with Wilson intervals, and the ablation table |
+| `vigil score` | Score the bundled corpus against its labels (the number behind "is it useful") |
+| `vigil watch` | The autonomous trigger: poll a forge and review each new push, unattended |
+| `vigil run --shadow` | Compose the exact review and write **nothing** — a preview a reviewer can diff |
+| `vigil clear-latch` | Remove the `STOP` latch, so new runs are allowed again |
+| `vigil version` | Print the version |
 
 ### Verified from a clean clone
 
@@ -103,6 +109,31 @@ not brought one.
 | `--mode live` | provider rates | yes |
 
 ---
+
+## 👀 See what it would do, before it does anything
+
+Two ways to answer "what will this agent actually post to my repository?", because that is the question
+a reviewer asks before granting a write scope.
+
+**Shadow mode** composes the review, validates it, and writes nothing. It is not a flag the code checks —
+the forge is replaced with one that **cannot** write, so a bug in a phase cannot post either. The output
+is the review as it would appear, plus a diff of the effect set against a previous run, so you can see
+what changed since you last looked:
+
+```bash
+uv run vigil run --repo fake:fx03 --pr 3 --mode replay --shadow
+```
+
+**The watcher** runs unattended and reviews each new push, with the refusals stated rather than silent:
+
+```bash
+uv run vigil watch --interval 30
+```
+
+It tracks `(repo, pr, head_sha)`, so an unchanged head is never reviewed twice and a new push always is.
+One policy decision is worth knowing: a review that FAILS still marks the head as seen, so a broken
+dependency is not hammered every interval — the failure stays visible as an event and in `stats()`. A new
+push is still reviewed.
 
 ## 🧠 How it works
 
@@ -266,7 +297,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->87<!--/V:modules--> modules · <!--V:src_lines-->17,986<!--/V:src_lines--> lines · <!--V:tests-->467<!--/V:tests--> tests · <!--V:test_lines-->6,777<!--/V:test_lines--> test lines**
+**<!--V:modules-->96<!--/V:modules--> modules · <!--V:src_lines-->19,882<!--/V:src_lines--> lines · <!--V:tests-->627<!--/V:tests--> tests · <!--V:test_lines-->9,180<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -313,6 +344,9 @@ are the limits as they stand today, and each is marked in the trace at run time:
 | **Trap Pack** | **Built.** `scripts/trap_pack.py` runs all 20 traps through the real screen and writes `tests/trap_pack/RESULTS.md`. The sealed answer key is deliberately absent | — |
 | **Policy rows 14–27, 32–38** | Not implemented (rate caps, patch/push, labels). They fall through to DENY. The review rows 28–31 **are** implemented | — |
 | **Autofix / push** | Not implemented. There is no code path that pushes. The review is staged as PENDING, so a kill between stage and submit leaves nothing published | — |
+| **The scored corpus is three fixtures** | Two labelled defects and one clean control. That demonstrates the agent; it does not benchmark it. Every rate is printed with a Wilson interval, so `2/2` reads as `100% (2/2, 95% CI 34%-100%)` rather than as certainty | `EVAL-results.md` |
+| **The watcher's dedupe is in-process** | A restart re-reviews a head the forge still lists, because the seen-set is not persisted. A ledger-backed version would fix it; it is not built | `trigger/watch.py` |
+| **No live GitHub forge** | The forge is a fixture. The *model* path is live; the forge protocol is real but no request leaves the machine | `forge/fake.py` |
 
 **The important part:** missing rules can only *deny*, never allow. A partial policy table is safe
 because the fall-through is `R-DENY`. When the sandbox is absent, the review says the tests were
@@ -348,13 +382,19 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->87<!--/V:modules--> modules, <!--V:src_lines-->17,986<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->96<!--/V:modules--> modules, <!--V:src_lines-->19,882<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
 │   ├── phases/          the nine phase handlers
-│   └── cli/             run · audit verify · policy show · doctor
-├── tests/               <!--V:tests-->467<!--/V:tests--> tests, <!--V:test_lines-->6,777<!--/V:test_lines--> lines, offline, ~2.4 s
+│   ├── sandbox/         the hardened container the tests run in
+│   ├── monitor/         Mission Control: bus, SSE, the kill routes, the trace tailer
+│   ├── eval/            metrics with intervals, the collector, the ablation arms
+│   ├── reliability/     retry with backoff, a circuit breaker, the idempotency verdict
+│   ├── trigger/         the autonomous watcher
+│   ├── shadow/          a forge that cannot write, so a preview is structurally safe
+│   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
+├── tests/               <!--V:tests-->627<!--/V:tests--> tests, <!--V:test_lines-->9,180<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

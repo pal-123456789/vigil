@@ -303,7 +303,7 @@ async def with_retry[T](
         if final:
             if on_attempt is not None:
                 on_attempt(attempt, error, 0.0)
-            raise RuntimeError("retries exhausted") from error
+            raise error  # bare raise: same object, same traceback, nothing wrapped
         delay = backoff_delay_s(attempt, policy, error)
         if on_attempt is not None:
             on_attempt(attempt, error, delay)

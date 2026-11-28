@@ -19,6 +19,11 @@
 |---|---|---|
 | **Guardrails** — irreversible actions blocked in code | ✅ **implemented** | `policy/engine.py`, `dispatch.py` |
 | **Live Monitoring** — a real-time view of what and why | ✅ **implemented** | `monitor/{bus,server}.py`, `events.py` (54 kinds) |
+| **A kill during a backoff** — the switch must not wait out a retry delay | ✅ **implemented** | `reliability/retry.py`: the token is checked before every attempt and before every sleep |
+| **A dead dependency stops being called** — the circuit breaker | ✅ **implemented** | `reliability/breaker.py`: opens after N consecutive failures; one failed probe reopens it |
+| **No effect happens twice after a crash** — idempotency | ✅ **implemented** | `reliability/idem.py`: a `pending` effect is `must_reconcile`, never retried; a `done` row with a different payload is a CONFLICT rather than an overwrite |
+| **A preview cannot write** | ✅ **by construction** | `shadow/forge.py`: the object a phase holds has no working write method |
+| **A watcher cannot write** | ✅ **by construction** | `trigger/watch.py`: `WatchForge` has one method, and it is a read |
 | **Kill Switch** — one action stops everything, pending calls cancelled | ✅ **implemented** | `cancel.py`, `util/aio.py`, `monitor/{auth,channels,server}.py` |
 | **Audit Trail** — enough detail to reconstruct and replay | ✅ **implemented** | `trace/writer.py`, `security/seal.py` |
 

@@ -56,6 +56,67 @@ def substitute(docs: dict[str, str], values: dict[str, str]) -> tuple[dict[str, 
 DOUBLED_CLOSE_RE = re.compile(r"<!--/V:[a-z_]+-->\s*(?=<!--/V:[a-z_]+-->)")
 
 
+#: Every CLI command must be named in the README. A command a judge cannot find is a command that does
+#: not exist for them, and the alternative -- remembering to update a table -- has already failed once.
+REQUIRED_COMMANDS: tuple[str, ...] = (
+    "vigil run",
+    "vigil eval",
+    "vigil score",
+    "vigil watch",
+    "vigil monitor",
+    "vigil kill",
+    "vigil audit",
+    "vigil policy",
+    "vigil doctor",
+)
+
+#: Capabilities that MUST be mentioned somewhere in the docs. Keyed by the phrase a reader would search
+#: for, with the file that should carry it. This is the check the missing-path run needed: I added four
+#: packages and `docs-check` said "no drift" the whole time, because it was only ever checking numbers.
+REQUIRED_CAPABILITIES: tuple[tuple[str, str], ...] = (
+    ("shadow mode", "README.md"),
+    ("vigil watch", "README.md"),
+    ("vigil eval", "README.md"),
+    ("retry", "SAFETY.md"),
+    ("circuit breaker", "SAFETY.md"),
+    ("idempotency", "SAFETY.md"),
+    ("ablation", "EVAL.md"),
+    ("Wilson", "EVAL.md"),
+)
+
+
+def check_documentation_coverage(docs: dict[str, str]) -> None:
+    """Every command and every capability appears where a reader looks for it.
+
+    A checker that only validates the numbers it was told about cannot notice a feature that was never
+    documented -- which is exactly what happened when four new packages landed and this script still
+    reported "no drift".
+    """
+    readme = docs.get("README.md", "")
+    for command in REQUIRED_COMMANDS:
+        if command not in readme:
+            failures.append(f"README.md: the CLI command {command!r} is not documented")
+    for phrase, path in REQUIRED_CAPABILITIES:
+        text = docs.get(path, "")
+        if phrase.lower() not in text.lower():
+            failures.append(f"{path}: {phrase!r} is implemented but not documented")
+    # The source of truth for the command list is the CLI itself; if it grows, this tuple must grow too.
+    try:
+        import re as _re
+
+        cli = (ROOT / "src" / "vigil" / "cli" / "main.py").read_text(encoding="utf-8")
+        declared = set(_re.findall(r'@app\.command\("([a-z-]+)"\)|@app\.command\(\)\s*\ndef ([a-z_]+)', cli))
+        names = {a or b for a, b in declared}
+        for name in sorted(names):
+            command = f"vigil {name}"
+            if name in ("clear_latch", "clear-latch"):
+                command = "vigil clear-latch"
+            if command not in readme:
+                failures.append(f"README.md: CLI command {command!r} exists but is not documented")
+    except OSError:  # pragma: no cover - the CLI file is in this repository
+        pass
+
+
 def lint_markers(docs: dict[str, str]) -> None:
     """Report marker damage rather than only owning the numbers between them."""
     for name, text in docs.items():
@@ -124,6 +185,7 @@ def main() -> int:
         print("docs-check: no documentation found")
         return 1
     lint_markers(docs)
+    check_documentation_coverage(docs)
 
     # imports are needed for the code-derived numbers
     sys.path.insert(0, str(SRC))

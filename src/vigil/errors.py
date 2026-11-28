@@ -115,8 +115,15 @@ class RateLimited(TransientError):
 class Ambiguous(TransientError):
     """A write's outcome is unknown (read timeout after send). Reconcile, never blind-retry."""
 
+    #: An ambiguous WRITE must never be retried blindly: the first attempt may have landed, so a second
+    #: one duplicates it. That is what `reconcile` exists for. This flag is the enforcement -- the
+    #: docstring said "never blind-retry" while the class inherited `retryable=True`, so the behaviour
+    #: and the prose disagreed and the behaviour won. `reliability/retry.py` honours this flag.
     def __init__(self, dep: str, method: str = "", route: str = "") -> None:
-        super().__init__(dep, None, f"ambiguous write {method} {route}")
+        # `retryable=False` is passed rather than declared, because the parent's `__init__` sets it on
+        # the instance and a class attribute would be shadowed. That shadowing is exactly why the
+        # docstring and the behaviour had drifted apart.
+        super().__init__(dep, None, f"ambiguous write {method} {route}", retryable=False)
         self.method = method
         self.route = route
 

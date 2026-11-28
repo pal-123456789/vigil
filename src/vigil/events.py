@@ -86,6 +86,8 @@ ChainedKind = Literal[
     "act_order",
     "observer_error",
     "osv_cache",
+    # 29 Nov: written by forge/checkrun.py (the per-phase commit status) but never declared here.
+    "check_run",
 ]
 
 #: Bus-only kinds. Never written to the chain (T-01-33 asserts their absence from a trace).
@@ -148,6 +150,7 @@ REQUIRED_DATA: dict[str, frozenset[str]] = {
     "act_order": frozenset({"variant"}),
     "observer_error": frozenset({"observer"}),
     "osv_cache": frozenset({"hit"}),
+    "check_run": frozenset({"state", "context", "check_id"}),
 }
 
 

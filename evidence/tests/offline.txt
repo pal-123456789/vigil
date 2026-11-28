@@ -1,10 +1,39 @@
-........................................................................ [ 11%]
-........................................................................ [ 23%]
-........................................................................ [ 34%]
-........................................................................ [ 46%]
-........................................................................ [ 57%]
-........................................................................ [ 69%]
-........................................................................ [ 81%]
-........................................................................ [ 92%]
-.............................................                            [100%]
-621 passed, 6 deselected in 12.67s
+.......................FF............................................... [ 10%]
+........................................................................ [ 21%]
+........................................................................ [ 31%]
+........................................................................ [ 42%]
+........................................................................ [ 52%]
+........................................................................ [ 63%]
+........................................................................ [ 73%]
+........................................................................ [ 84%]
+........................................................................ [ 95%]
+..................................                                       [100%]
+=================================== FAILURES ===================================
+____________________ test_every_package_is_assigned_a_layer ____________________
+
+    def test_every_package_is_assigned_a_layer() -> None:
+        """A package with no layer is a package nothing checks, which is how a layer drifts."""
+        unassigned = sorted(
+            p.name for p in SRC.iterdir() if p.is_dir() and p.name != "__pycache__" and p.name not in BY_NAME
+        )
+>       assert not unassigned, f"no layer assigned for: {unassigned}"
+E       AssertionError: no layer assigned for: ['demo']
+E       assert not ['demo']
+
+tests/dx/test_layering.py:173: AssertionError
+________________________ test_no_module_imports_upward _________________________
+
+    def test_no_module_imports_upward() -> None:
+        """The rule AGENT.md states. See the module docstring for why a static check rather than an import."""
+        bad = violations()
+>       assert not bad, "upward imports:\n  " + "\n  ".join(bad)
+E       AssertionError: upward imports:
+E           demo/__init__.py: package 'demo' is not assigned a layer
+E           demo/verify_take.py: package 'demo' is not assigned a layer
+E       assert not ["demo/__init__.py: package 'demo' is not assigned a layer", "demo/verify_take.py: package 'demo' is not assigned a layer"]
+
+tests/dx/test_layering.py:179: AssertionError
+=========================== short test summary info ============================
+FAILED tests/dx/test_layering.py::test_every_package_is_assigned_a_layer - As...
+FAILED tests/dx/test_layering.py::test_no_module_imports_upward - AssertionEr...
+2 failed, 680 passed, 6 deselected in 14.89s

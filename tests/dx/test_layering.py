@@ -70,6 +70,9 @@ LAYERS: dict[str, int] = {
     "monitor": 5,
     "eval": 5,
     "shadow": 5,
+    # Demo verification is L5: it consumes a sealed trace and reports on it, and nothing may depend on
+    # it. Putting it lower would let the pipeline import its own test harness.
+    "demo": 5,
 }
 
 #: The layer a package IS, derived from the table above. Every top-level module of the package inherits

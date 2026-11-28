@@ -342,7 +342,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->100<!--/V:modules--> modules · <!--V:src_lines-->20,790<!--/V:src_lines--> lines · <!--V:tests-->688<!--/V:tests--> tests · <!--V:test_lines-->10,020<!--/V:test_lines--> test lines**
+**<!--V:modules-->100<!--/V:modules--> modules · <!--V:src_lines-->20,790<!--/V:src_lines--> lines · <!--V:tests-->688<!--/V:tests--> tests · <!--V:test_lines-->10,023<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -443,7 +443,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->688<!--/V:tests--> tests, <!--V:test_lines-->10,020<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->688<!--/V:tests--> tests, <!--V:test_lines-->10,023<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

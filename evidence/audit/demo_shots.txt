@@ -14,15 +14,15 @@ SHOT 5 - the grounding gate
 SHOT 7 - the audit trail
 ==============================================================================
   pristine trace:
-    OK  /tmp/vigil-demo-sr3c15hx/run.jsonl
-    events  49
-    head    f8a029759951c1c4ca19f7eb55380463ae3497edf36e0cf9ec3cb85f8047040a
+    OK  /tmp/vigil-demo-cwdc3t10/run.jsonl
+    events  57
+    head    9a6310b6d3d0c3eb18b590906747456b0eedd11f5f0057e924bbe17cd71252c2
     sealed  yes
 
   changing event 1 (run_start): phase 'INIT' -> 'TAMPERED'
 
   tampered trace:
-    BROKEN  /tmp/vigil-demo-sr3c15hx/tampered.jsonl
+    BROKEN  /tmp/vigil-demo-cwdc3t10/tampered.jsonl
     events  0
     head    847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db
     sealed  no

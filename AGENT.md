@@ -43,9 +43,9 @@ Dependencies point **one way only**. `tests/dx/test_layering.py` is the guard.
 | **L2** | L0–L1 | `forge/*`, `llm/*`, `sandbox/*`, `trace/*`, `security/*`, `reliability/*` |
 | **L3** | L0–L2 | `analyzers/*`, `review/*`, `policy/*`, `store/*`, `tools/*` |
 | **L4** | L0–L3 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` |
-| **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*`, `shadow/*` |
+| **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*`, `shadow/*`, `demo/*` |
 
-**<!--V:modules-->98<!--/V:modules--> modules · <!--V:src_lines-->20,397<!--/V:src_lines--> lines · <!--V:tests-->665<!--/V:tests--> tests · <!--V:test_lines-->9,708<!--/V:test_lines--> test lines**
+**<!--V:modules-->100<!--/V:modules--> modules · <!--V:src_lines-->20,790<!--/V:src_lines--> lines · <!--V:tests-->688<!--/V:tests--> tests · <!--V:test_lines-->10,023<!--/V:test_lines--> test lines**
 
 A reason this matters practically: the whole pipeline can be driven by fakes with no network, no
 Docker and no keys, which is exactly what the test suite does in 2.4 seconds.

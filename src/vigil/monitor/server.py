@@ -17,7 +17,9 @@ route that grew its own idea of "stopped" would be a second source of truth.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +32,10 @@ from vigil.monitor.bus import Resync
 if TYPE_CHECKING:
     from vigil.monitor.active import RunManager
     from vigil.monitor.bus import EventBus
+
+#: How often the trace tailer looks for new events. 250 ms matches the contract and is invisible to
+#: a human while keeping the poll cheap (a stat per file).
+TAIL_INTERVAL_S = 0.25
 
 #: The read-only dashboard. Deliberately one file with no build step: a judge should be able to read
 #: it, and it must work with `pip install` and nothing else.
@@ -181,9 +187,48 @@ def create_app(
     means the app checks the same file the caller provisioned, rather than a default that may
     belong to another environment.
     """
-    app = FastAPI(title=title, docs_url=None, redoc_url=None)
     traces = Path(traces_dir) if traces_dir is not None else None
     vigil_home = Path(home) if home is not None else None
+
+    # The tailer is what makes `vigil run` in one terminal visible in `vigil monitor` in another:
+    # the two processes share no bus, but they share the trace directory, and the trace is written
+    # first. Without this the dashboard only ever showed runs started inside the monitor process.
+    tailer: Any = None
+    if traces is not None:
+        from vigil.monitor.tail import TraceTailer
+
+        tailer = TraceTailer(bus=bus, traces_dir=traces)
+        # One pass now, so a monitor that starts AFTER a run finished can still list it. The
+        # lifespan task below keeps it current; this is what makes the first `/runs` correct instead
+        # of empty until the first tick.
+        try:
+            tailer.poll()
+        except Exception:  # noqa: BLE001 - a viewer must never fail to start
+            pass
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> Any:
+        task: asyncio.Task[None] | None = None
+        if tailer is not None:
+
+            async def follow() -> None:
+                while True:
+                    try:
+                        await asyncio.to_thread(tailer.poll)
+                    except Exception:  # noqa: BLE001 - a viewer must never crash the server
+                        pass
+                    await asyncio.sleep(TAIL_INTERVAL_S)
+
+            task = asyncio.create_task(follow())
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+    app = FastAPI(title=title, docs_url=None, redoc_url=None, lifespan=lifespan)
 
     # -- reading ---------------------------------------------------------------
     @app.get("/", response_class=HTMLResponse)
@@ -196,13 +241,43 @@ def create_app(
         # Unauthenticated on purpose: a probe should not need a token to learn that the process is
         # alive, and this route reveals nothing about a run.
         stats = bus.stats()
-        return {"ok": True, "published": stats.published, "runs": stats.runs}
+        out: dict[str, Any] = {"ok": True, "published": stats.published, "runs": stats.runs}
+        if tailer is not None:
+            # Reported because "the dashboard is empty" and "the tailer is not reading" are
+            # different problems, and a viewer cannot tell them apart from a blank page.
+            out["tailer"] = {
+                "files": tailer.stats.files,
+                "published": tailer.stats.published,
+                "duplicate": tailer.stats.duplicate,
+                "malformed": tailer.stats.malformed,
+            }
+        return out
 
     @app.get("/runs")
     async def runs(request: Request) -> JSONResponse:
         _guard_read(request)
         rows = [r.view() for r in manager.all()]
-        rows.sort(key=lambda r: str(r.get("started_ts", "")), reverse=True)
+        known = {str(r.get("run_id")) for r in rows}
+        if tailer is not None:
+            # Runs the monitor did not start, discovered by following the trace directory. Merged
+            # rather than replaced, because a run started INSIDE the monitor is richer: it has a
+            # token to kill, a repo and a PR.
+            for info in tailer.runs():
+                if info["run_id"] not in known:
+                    rows.append(
+                        {
+                            "run_id": info["run_id"],
+                            "phase": info["phase"] or "?",
+                            "status": info["status"],
+                            "started_ts": info.get("ts", ""),
+                            "repo": "",
+                            "pr": 0,
+                            "mode": "external",
+                            "events": info.get("events", 0),
+                            "source": "trace",
+                        }
+                    )
+        rows.sort(key=lambda r: (str(r.get("started_ts", "")), str(r.get("run_id", ""))), reverse=True)
         return JSONResponse({"runs": rows, "bus": bus.stats().__dict__})
 
     @app.get("/runs/{run_id}")

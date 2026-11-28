@@ -219,3 +219,74 @@ def test_a_bare_except_colon_is_detected() -> None:
     diff = _diff("app/pay.py", ["    try:", "        charge(card)", "except:", "        pass"])
     result = asyncio.run(SecurityAnalyzer().run(_snapshot(diff)))
     assert "A-SEC-EXCEPT-PASS" in [getattr(f, "rule_id", "") for f in result.findings]
+
+
+# --------------------------------------------------------------------------- #
+# the three defects an adversarial audit found, each pinned
+# --------------------------------------------------------------------------- #
+def test_a_trailing_comment_does_not_disable_a_rule() -> None:
+    """`unless` was a raw substring test over the WHOLE line, so `# own config` disabled A-SEC-EVAL and a
+    `?` in prose disabled A-SEC-SQL-STRING: a high-severity rule switched off by punctuation. The test
+    now reads the code, not the comment, and `noqa` is still honoured because it is a real directive."""
+    diff = _diff("app/a.py", ["    return eval(payload)  # our own config"])
+    result = asyncio.run(SecurityAnalyzer().run(_snapshot(diff)))
+    assert "A-SEC-EVAL" in [getattr(f, "rule_id", "") for f in result.findings]
+
+    # a real noqa must still suppress
+    diff2 = _diff("app/a.py", ["    return eval(payload)  # noqa"])
+    result2 = asyncio.run(SecurityAnalyzer().run(_snapshot(diff2)))
+    assert "A-SEC-EVAL" not in [getattr(f, "rule_id", "") for f in result2.findings]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "    except Exception:",
+        "    except Exception as e:",
+        "    except (ValueError, KeyError):",
+        "    except Exception: pass",
+    ],
+    ids=["plain", "as-name", "tuple", "same-line-pass"],
+)
+def test_every_spelling_of_a_swallowed_exception_is_caught(line: str) -> None:
+    """The rule caught only the narrow shape its own fixture used. `as NAME` is the textbook form and it
+    was invisible."""
+    added = ["    try:", "        go()", line]
+    if not line.rstrip().endswith("pass"):
+        added.append("        pass")
+    result = asyncio.run(SecurityAnalyzer().run(_snapshot(_diff("app/a.py", added))))
+    assert "A-SEC-EXCEPT-PASS" in [getattr(f, "rule_id", "") for f in result.findings]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "    token_count = len(set(tokens))",
+        "    api_key = os.environ['API_KEY']",
+        "    token = get_token()",
+        "    password_hash != password",
+    ],
+    ids=["a-count", "correct-practice", "a-call", "a-comparison"],
+)
+def test_clean_code_is_not_called_a_committed_credential(line: str) -> None:
+    """The name branch fired on the LEFT-HAND SIDE alone, so counting tokens was reported as a critical
+    committed credential and reading a key from the environment -- the correct practice -- was penalised
+    for it. Precision is a scored metric, so a false positive costs as much as a miss."""
+    from vigil.analyzers.secrets import SecretAnalyzer
+
+    result = asyncio.run(SecretAnalyzer().run(_snapshot(_diff("app/a.py", [line]))))
+    assert not result.findings, f"flagged as a secret: {[getattr(f, 'rule_id', '') for f in result.findings]}"
+
+
+def test_the_needle_rules_still_fire_after_the_precision_fix() -> None:
+    """Widening a rule's ACCEPTANCE is how precision is lost. This is the control."""
+    from vigil.analyzers.secrets import SecretAnalyzer
+
+    for line, expected in (
+        ('    TOKEN = "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"', "A-SECRET-github_token"),
+        ('    key = "AKIA3XQ7Y2MEXAMPLE09"', "A-SECRET-aws_key"),
+        ('    k = "-----BEGIN RSA PRIVATE KEY-----"', "A-SECRET-private_key"),
+        ('    api_key = "sk_live_9f4b2c7e1a8d6350"', "A-SECRET-api_key"),
+    ):
+        result = asyncio.run(SecretAnalyzer().run(_snapshot(_diff("app/a.py", [line]))))
+        assert expected in [getattr(f, "rule_id", "") for f in result.findings], line

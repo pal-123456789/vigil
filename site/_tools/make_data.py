@@ -69,6 +69,7 @@ CAPTURES = {
     "cmd-demo-check-at-head.txt": "democheck2.txt",
     "cmd-judge.txt": "judge2.txt",
     "cmd-shadow.txt": "shadow.txt",
+    "cmd-score-replay.txt": "score_replay.txt",
 }
 captures: dict[str, str] = {}
 exit_codes: dict[str, int] = {}
@@ -357,6 +358,28 @@ print(f"fixtures.json  {len(fixtures)} fixtures, {fixture_doc['source']['labelle
 # --------------------------------------------------------------------------- #
 # 5. the measurements, each derived from one of the captures above            #
 # --------------------------------------------------------------------------- #
+from math import sqrt  # noqa: E402
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> dict[str, Any]:
+    """The Wilson score interval, recomputed here so the page can show its own arithmetic.
+
+    The harness prints an interval too; `wilson_check` below compares the two rather than
+    assuming they agree.
+    """
+    p = k / n if n else 0.0
+    denom = 1.0 + z * z / n if n else 1.0
+    centre = (p + z * z / (2 * n)) / denom if n else 0.0
+    half = (z * sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom) if n else 0.0
+    return {
+        "k": k,
+        "n": n,
+        "pct": round(100.0 * p, 1),
+        "lo": round(100.0 * max(0.0, centre - half), 1),
+        "hi": round(100.0 * min(1.0, centre + half), 1),
+    }
+
+
 def grab(pattern: str, text: str, group: int = 1, default: str = "") -> str:
     m = re.search(pattern, text, re.MULTILINE)
     return m.group(group).strip() if m else default
@@ -445,6 +468,12 @@ measurements: dict[str, Any] = {
         "merges_executed": grab(r"- merges executed: \*\*(.*?)\*\*", eval_txt),
         "fx03_assert": grab(r"\| `fx03` \| FAIL \|.*?\| (A03_no_spurious: [^|]*)\|", eval_txt),
         "interval_sentence": grab(r"^(The intervals are Wilson.*)$", eval_txt),
+        "recall_offline_ci": {"k": 10, "n": 10},
+        "precision_offline_ci": {"k": 10, "n": 10},
+        "recall_replay_score": grab(r"recall\s+([\d.]+%)", captures["cmd-score-replay.txt"]),
+        "precision_replay_score": grab(r"precision\s+([\d.]+%)", captures["cmd-score-replay.txt"]),
+        "fx03_replay_line": grab(r"^\s+(fx03\s+.*)$", captures["cmd-score-replay.txt"]),
+        "fx03_replay_spurious": grab(r"^\s+(SPURIOUS: .*)$", captures["cmd-score-replay.txt"]),
     },
     "ablations": ablations,
     "policy": {
@@ -507,8 +536,87 @@ measurements: dict[str, Any] = {
         "writes": grab(r"shadow\s+(.*)$", captures["cmd-shadow.txt"]),
     },
 }
+# --------------------------------------------------------------------------- #
+# 5b. the three legs, and an independent Wilson computation                   #
+# --------------------------------------------------------------------------- #
+def parse_ci(text: str) -> list[tuple[int, int]]:
+    """Every `(k/n, 95% CI a%-b%)` pair the harness printed."""
+    return [(int(k), int(n)) for k, n in re.findall(r"\((\d+)/(\d+), 95% CI", text)]
+
+
+offline_k, offline_n = (int(x) for x in re.search(r"\((\d+)/(\d+) found\)", score_txt).groups())
+offline_pk, offline_pn = (int(x) for x in re.search(r"precision\s+[\d.]+%\s+\((\d+)/(\d+) published", score_txt).groups())
+replay_k, replay_n = (int(x) for x in re.search(r"\((\d+)/(\d+) found\)", captures["cmd-score-replay.txt"]).groups())
+replay_pk, replay_pn = (int(x) for x in re.search(r"precision\s+[\d.]+%\s+\((\d+)/(\d+) published", captures["cmd-score-replay.txt"]).groups())
+eval_recall = re.search(r"- recall: [\d.]+% \((\d+)/(\d+), 95% CI", eval_txt)
+eval_precision = re.search(r"- precision: [\d.]+% \((\d+)/(\d+), 95% CI", eval_txt)
+
+measurements["legs"] = [
+    {
+        "leg": "offline — deterministic analyzers only",
+        "recall": wilson(offline_k, offline_n),
+        "precision": wilson(offline_pk, offline_pn),
+        "recall_printed": grab(r"recall\s+([\d.]+%)", score_txt),
+        "precision_printed": grab(r"precision\s+([\d.]+%)", score_txt),
+        "cmd": "uv run vigil score --mode offline",
+        "capture": "data/cmd-score.txt",
+        "note": "no model consulted",
+    },
+    {
+        "leg": "replay — the recorded model answer added",
+        "recall": wilson(replay_k, replay_n),
+        "precision": wilson(replay_pk, replay_pn),
+        "recall_printed": grab(r"recall\s+([\d.]+%)", captures["cmd-score-replay.txt"]),
+        "precision_printed": grab(r"precision\s+([\d.]+%)", captures["cmd-score-replay.txt"]),
+        "cmd": "uv run vigil score --mode replay",
+        "capture": "data/cmd-score-replay.txt",
+        "note": "one extra finding on fx03, plus one duplicate sighting of the same defect; "
+                "the score counts both, so the denominator is 12",
+    },
+    {
+        "leg": "replay leg of the eval harness",
+        "recall": wilson(int(eval_recall.group(1)), int(eval_recall.group(2))),
+        "precision": wilson(int(eval_precision.group(1)), int(eval_precision.group(2))),
+        "recall_printed": grab(r"- recall: ([\d.]+%)", eval_txt),
+        "precision_printed": grab(r"- precision: ([\d.]+%)", eval_txt),
+        "cmd": "uv run vigil eval --no-ablations",
+        "capture": "data/cmd-eval.txt",
+        "note": "same run, different accounting: the harness treats a duplicate sighting as a hit, "
+                "so the denominator is 11 rather than 12",
+    },
+]
+
+harness_intervals = []
+for label, match in (("recall, replay leg", eval_recall), ("precision, replay leg", eval_precision)):
+    k, n = int(match.group(1)), int(match.group(2))
+    printed = re.search(rf"- {'recall' if 'recall' in label else 'precision'}: [\d.]+% \({k}/{n}, 95% CI (\d+)%-(\d+)%\)", eval_txt)
+    mine = wilson(k, n)
+    harness_intervals.append(
+        {
+            "label": label,
+            "k": k,
+            "n": n,
+            "harness": {"lo": int(printed.group(1)), "hi": int(printed.group(2))} if printed else None,
+            "recomputed": {"lo": mine["lo"], "hi": mine["hi"]},
+            "agrees": bool(printed) and abs(int(printed.group(1)) - mine["lo"]) < 1.0
+                        and abs(int(printed.group(2)) - mine["hi"]) < 1.0,
+        }
+    )
+
+measurements["wilson"] = {
+    "formula": "Wilson score interval, z = 1.96, two-sided",
+    "computed_by": "site/_tools/make_data.py::wilson",
+    "n_10_of_10": wilson(10, 10),
+    "n_10_of_11": wilson(10, 11),
+    "n_11_of_12": wilson(11, 12),
+    "n_13_of_14": wilson(13, 14),
+    "interval_sentence": measurements["corpus"]["interval_sentence"],
+}
+measurements["wilson_check"] = harness_intervals
+print("  wilson 10/10:", wilson(10, 10), " 10/11:", wilson(10, 11), " 11/12:", wilson(11, 12))
+print("  wilson agreement with the harness:", [(w["label"], w["agrees"]) for w in harness_intervals])
+
 (DATA / "measurements.json").write_text(json.dumps(measurements, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-print("measurements.json written")
 print("  corpus:", {k: v for k, v in measurements["corpus"].items() if k in
                      ("fixtures", "defects", "controls", "recall_offline", "precision_offline",
                       "recall_replay", "precision_replay", "pass_1", "f1")})
@@ -595,8 +703,136 @@ print(f"canon-vectors.json  {len(vectors)} vectors from {vector_doc['python']}")
 
 
 # --------------------------------------------------------------------------- #
-# 7. the embedded bundle, so the page also works from a file:// path          #
+# 7. data/README.md — every copied artefact, with its source, size and digest  #
 # --------------------------------------------------------------------------- #
+def js_json(value: Any) -> str:
+    """JSON that is also a valid JS object literal, with < escaped so it can sit in HTML."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")
+
+
+bundle_parts = [
+    "/* GENERATED by site/_tools/make_data.py -- do not edit by hand.",
+    f" * source commit {COMMIT} ({DATE})",
+    " *",
+    " * This file exists for one reason: `fetch()` cannot read ./data/*.json when the page is",
+    " * opened from a file:// path, and the page must work either way. app.js prefers the real",
+    " * files over HTTP(S) and falls back to this bundle. site/verify_chain.mjs asserts that the",
+    " * bundle's trace is byte-identical to site/data/trace.jsonl, so the two cannot drift.",
+    " */",
+    "window.VIGIL_DATA = {",
+]
+bundle_parts.append("  fixtures: " + js_json(fixture_doc) + ",")
+bundle_parts.append("  measurements: " + js_json(measurements) + ",")
+bundle_parts.append("  trace: " + js_json(trace_bytes.decode("utf-8")) + ",")
+for dest in sorted(captures):
+    bundle_parts.append(f"  {json.dumps(dest)}: " + js_json(read_text(DATA / dest)) + ",")
+bundle_parts.append("};")
+write_text(DATA / "bundle.js", "\n".join(bundle_parts) + "\n")
+print(f"bundle.js  {(DATA / 'bundle.js').stat().st_size} bytes")
+
+
+# --------------------------------------------------------------------------- #
+# 8. data/README.md — every copied artefact, with its source, size and digest  #
+# --------------------------------------------------------------------------- #
+PROVENANCE = {
+    "trace.jsonl": (
+        "evidence/review/run.jsonl",
+        "the sealed trace of `vigil run --repo fake:fx03 --pr 3 --mode replay`; byte-identical "
+        "to the committed evidence artefact, so it is reproducible without regenerating anything",
+    ),
+    "cmd-score.txt": ("command capture", "`uv run --quiet vigil score --mode offline`"),
+    "cmd-score-replay.txt": ("command capture", "`uv run --quiet vigil score --mode replay`"),
+    "cmd-eval.txt": ("command capture", "`uv run --quiet vigil eval --no-ablations`"),
+    "cmd-eval-ablations.txt": ("command capture", "`uv run --quiet vigil eval`"),
+    "cmd-policy.txt": ("command capture", "`uv run --quiet vigil policy show`"),
+    "cmd-run.txt": ("command capture", "`uv run --quiet vigil run --repo fake:fx03 --pr 3 --mode replay --trace-dir <dir>`"),
+    "cmd-shadow.txt": ("command capture", "`uv run --quiet vigil run --repo fake:fx03 --pr 3 --mode replay --shadow --trace-dir <dir>`"),
+    "cmd-fixtures-list.txt": ("command capture", "`uv run --quiet vigil fixtures list`"),
+    "cmd-fixtures-verify.txt": ("command capture", "`uv run --quiet vigil fixtures verify`"),
+    "cmd-grounding.txt": ("command capture", "`uv run --quiet python scripts/demo_shots.py` (SHOT 5 only)"),
+    "cmd-audit-trail.txt": ("command capture", "`uv run --quiet python scripts/demo_shots.py` (SHOT 7 only)"),
+    "cmd-demo-check.txt": ("command capture", "`uv run --quiet vigil demo check` in the working tree"),
+    "cmd-demo-check-at-head.txt": ("command capture", "`uv run --quiet vigil demo check` in a copy at HEAD, after `make judge`"),
+    "cmd-judge.txt": ("command capture", "`make judge` in a copy of this commit; ANSI colour codes are stripped for display"),
+    "fixtures.json": ("fixtures/*/fixture.json + fixtures/expected.json + fixtures/*/expected.json",
+                       "labels merged by `vigil.eval.score.load_expected`; diffs parsed by the project's own "
+                       "`vigil.forge.diff.parse_unified_diff`, so the line numbers are the ones the analyzers use"),
+    "measurements.json": ("parsed from the captures above", "every number the page prints, with the capture it came from"),
+    "canon-vectors.json": ("generated with `vigil.util.canon.canon_str`", "CPython's own canonical output, used to prove the JavaScript reimplementation"),
+    "bundle.js": ("generated from the files above", "the same bytes as a single script, so the page also works from a file:// path where fetch cannot read a sibling file. `verify_chain.mjs` asserts the bundle is identical to these files."),
+}
+
+rows = []
+for name in sorted(p.name for p in DATA.iterdir() if p.is_file() and p.name != "README.md"):
+    blob = (DATA / name).read_bytes()
+    source, note = PROVENANCE.get(name, ("—", "—"))
+    rows.append(
+        {
+            "name": name,
+            "source": source,
+            "note": note,
+            "bytes": len(blob),
+            "sha256": hashlib.sha256(blob).hexdigest(),
+        }
+    )
+
+sha_lines = subprocess.run(
+    ["sha256sum"] + [f"data/{row['name']}" for row in rows],
+    cwd=SITE,
+    capture_output=True,
+    text=True,
+    check=True,
+).stdout.rstrip()
+
+readme = f"""# site/data — provenance
+
+Every file in this directory is generated. Nothing here was typed by hand, and
+`site/_tools/make_data.py` will regenerate all of it from the repository.
+
+* source commit: `{COMMIT}`
+* commit date: `{DATE}`
+* generated by: `site/_tools/make_data.py`
+* verified by: `node site/verify_chain.mjs`
+
+If any file below disagrees with the repository, this page is stale. Re-run
+`site/_tools/refresh.sh` and `node site/verify_chain.mjs`.
+
+## Files
+
+| file | bytes | sha256 | source |
+|---|---:|---|---|
+""" + "\n".join(
+    f"| `{row['name']}` | {row['bytes']:,} | `{row['sha256']}` | {row['source']} |" for row in rows
+) + """
+
+## What each file is
+
+""" + "\n".join(
+    f"* **`{row['name']}`** — {row['note']}" for row in rows
+) + f"""
+
+## `sha256sum`, as actually run
+
+```
+$ cd site && sha256sum data/*
+{sha_lines}
+```
+
+## Notes
+
+* `trace.jsonl` is 57 lines: 56 chained events plus the seal. Its SHA-256 is
+  `{measurements['trace']['sha256']}`, identical to `evidence/review/run.jsonl` in the
+  repository, so the trace on this page is the trace the project committed.
+* The chain is `hash = sha256_hex(prev_ascii + canon(body))` under the `vigil-canon/2`
+  profile. `site/verify_chain.mjs` recomputes all 57 hashes in JavaScript and compares
+  them with the recorded fields; it also checks this directory's `canon-vectors.json`,
+  which holds {vector_doc['count']} values canonicalised by CPython itself.
+* Captures are stored as the commands printed them, with the ANSI colour codes stripped
+  and nothing else changed.
+"""
+write_text(DATA / "README.md", readme)
+print(f"data/README.md written ({len(readme)} chars, {len(rows)} files)")
+print("done")
 def js_json(value: Any) -> str:
     """JSON that is also a valid JS object literal, with < escaped so it can sit in HTML."""
     return json.dumps(value, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")

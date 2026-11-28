@@ -142,7 +142,10 @@ PATTERNS: tuple[Pattern, ...] = (
         ),
         # `\s*`, not `\s+`: a literally BARE `except:` has no space before the colon and was invisible,
         # which is unfortunate because it is the most egregious form of this bug.
-        regex=re.compile(r"except\s*(?:Exception|BaseException)?\s*:\s*$"),
+        # `as NAME`, a tuple of types, and a same-line `pass` are all ordinary spellings of the
+        # textbook form. The original pattern allowed none of them, so the rule caught only the
+        # narrow shape its own fixture used.
+        regex=re.compile(r"except\s*(?:\([^)]*\)|[A-Za-z_][\w.]*)?(?:\s+as\s+\w+)?\s*:\s*(?:pass\s*)?$"),
         unless=("# ", "noqa", "logging", "logger", "raise", "print("),
         confidence=0.6,
     ),
@@ -172,13 +175,25 @@ class SecurityAnalyzer:
         for index, (path, line, text) in enumerate(added):
             stripped = text.strip()
             for pattern in PATTERNS:
-                if pattern.rule_id == "A-SEC-EXCEPT-PASS" and not self._is_swallowed(added, index):
+                # `except Exception: pass` on ONE line is swallowed in the most obvious way, and the
+                # look-ahead for a following `pass` cannot see it because nothing follows.
+                if pattern.rule_id == "A-SEC-EXCEPT-PASS" and not (
+                    self._is_swallowed(added, index) or self._swallowed_same_line(text)
+                ):
+                    continue
                     continue
                 if not pattern.regex.search(text):
                     continue
                 if pattern.also is not None and not pattern.also(text):
                     continue
-                if any(token in text for token in pattern.unless):
+                # `unless` must be matched against the CODE, not a trailing comment. As a raw substring test
+                # over the whole line, `# own config` disabled A-SEC-EVAL and a `?` in prose disabled
+                # A-SEC-SQL-STRING -- a high-severity rule switched off by punctuation. `noqa` is the one
+                # directive that legitimately lives in a comment, so it is checked against the full line.
+                code_part = text.split("#", 1)[0] if isinstance(text, str) else ""
+                if any(tok in code_part for tok in pattern.unless if tok != "noqa") or (
+                    isinstance(text, str) and "noqa" in text
+                ):
                     continue
                 if (path, line) in seen:
                     break
@@ -211,6 +226,12 @@ class SecurityAnalyzer:
                     continue
                 break
         return AnalyzerResult(name=self.name, findings=findings)
+
+    @staticmethod
+    def _swallowed_same_line(text: str) -> bool:
+        """`except Exception: pass` written on one line."""
+        code = text.split("#", 1)[0].rstrip()
+        return code.endswith(": pass") or code.endswith(":pass") or code.endswith(": ...")
 
     @staticmethod
     def _is_swallowed(added: list[tuple[str, int, str]], index: int) -> bool:

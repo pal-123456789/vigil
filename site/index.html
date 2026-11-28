@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigil — an autonomous PR reviewer that proves every finding, and never merges</title>
+<meta name="description" content="Vigil reviews a GitHub pull request, proves each finding against the added lines of the diff, posts one review, and leaves a hash-chained trace you can verify in your browser. Apache-2.0, no key needed.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0d10">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vigil">
+<meta property="og:title" content="Vigil — reviews, proves, never merges">
+<meta property="og:description" content="An autonomous pull-request reviewer. A finding is published only when its quoted evidence appears in the added lines of the diff. 10/10 labelled defects found, 4 clean controls untouched, and a trace you can tamper with in this page.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Vigil — reviews, proves, never merges">
+<meta name="twitter:description" content="An autonomous pull-request reviewer that proves each finding against the diff and leaves a hash-chained trace. Verify the chain in your browser.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="wordmark" href="#top" aria-label="Vigil, back to top">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+      <path d="M12 2.6 4.2 6v6.1c0 4.7 3.3 8.1 7.8 9.3 4.5-1.2 7.8-4.6 7.8-9.3V6L12 2.6Z"
+            fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M8.6 12.1l2.4 2.4 4.5-4.7" fill="none" stroke="currentColor"
+            stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>Vigil</span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="#what">What it does</a>
+    <a href="#gate">The gate</a>
+    <a href="#tamper">Audit trail</a>
+    <a href="#corpus">Corpus</a>
+    <a href="#numbers">Numbers</a>
+    <a href="#check">Check it</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<!-- ============================================================ HERO -->
+<section id="top" class="hero">
+  <p class="eyebrow">AgentWare 2026 · Developer Workflow · Apache-2.0</p>
+  <h1>Vigil reviews a pull request, and publishes a finding only when the diff can prove it.</h1>
+  <p class="lede">
+    A linear agent with nine phases, one dispatcher and a rule table it cannot argue with. It reads
+    the diff, screens it for injection, runs deterministic analyzers, grounds every model finding
+    against the <em>added lines</em>, stages one review, submits it through the policy engine, and
+    leaves a hash-chained trace of every event — including the ones where it failed or was stopped.
+  </p>
+
+  <div class="hero-stats" role="list">
+    <div class="stat" role="listitem">
+      <span class="stat-value"><span data-bind="corpus.defects">10</span>/<span data-bind="corpus.defects">10</span></span>
+      <span class="stat-label">labelled defects found</span>
+      <span class="stat-qual">100% recall · 95% CI 72%–100% · <span data-bind="corpus.controls">4</span> clean controls untouched</span>
+      <code class="stat-cmd">uv run vigil score --mode offline</code>
+    </div>
+    <div class="stat" role="listitem">
+      <span class="stat-value"><span data-bind="run.events">57</span></span>
+      <span class="stat-label">events, chained and sealed</span>
+      <span class="stat-qual">every hash recomputed in this page from <code>data/trace.jsonl</code></span>
+      <code class="stat-cmd">node site/verify_chain.mjs</code>
+    </div>
+    <div class="stat" role="listitem">
+      <span class="stat-value">0</span>
+      <span class="stat-label">ways to merge, push or autofix</span>
+      <span class="stat-qual">not a rule that refuses — a capability that was never built</span>
+      <code class="stat-cmd">uv run vigil policy show</code>
+    </div>
+  </div>
+
+  <p class="hero-actions">
+    <a class="btn btn-primary" href="#check">
+      Check it yourself — <code>make judge</code>
+    </a>
+    <span class="btn-note">one command · ~50 seconds · no API key · no Docker</span>
+  </p>
+  <p class="hero-links">
+    <a href="https://github.com/pal-123456789/vigil">the repository</a>
+    <span aria-hidden="true">·</span>
+    <a href="https://github.com/pal-123456789/vigil/blob/main/DEMO.md">the three-minute demo</a>
+    <span aria-hidden="true">·</span>
+    <a href="#tamper">read the audit trail</a>
+    <span aria-hidden="true">·</span>
+    <a href="#limits">what it does not do</a>
+  </p>
+
+  <ul class="chips" aria-label="Conditions this page's data was produced under">
+    <li><span class="chip-key">seal</span> unsigned · <code>key_kind: none</code></li>
+    <li><span class="chip-key">clock</span> fixed · <code>1970-01-01</code> · <code>fixed_clock: true</code></li>
+    <li><span class="chip-key">mode</span> replay · no model call · <code>$0.00</code></li>
+    <li class="chip-warn"><span class="chip-key">degraded</span> verify · the tests were <strong>not</strong> run</li>
+  </ul>
+</section>
+
+<!-- ============================================================ WHAT IT DOES -->
+<section id="what" class="section">
+  <header class="section-head">
+    <p class="section-index">01</p>
+    <h2>Trigger to posted review, in six steps</h2>
+    <p class="section-lede">
+      Every step below is a real event in the trace this page carries, with its sequence number.
+      The run is <code>r_86d12953dd4174b8</code>: fixture <code>fake/fx03</code>, pull request 3,
+      replay mode, fixed clock.
+    </p>
+  </header>
+
+  <ol class="steps">
+    <li class="step">
+      <div class="step-head"><span class="step-n">1</span><h3>Trigger</h3><span class="step-seq">seq 0–3</span></div>
+      <p>
+        A CLI call, a webhook or the watcher. The trigger is hashed into the run id, so the same
+        pull request produces the same run id and the same bytes — determinism, not a constant.
+        <code>run_start</code> records the mode, the trigger, the policy version and
+        <code>canon: vigil-canon/2</code>.
+      </p>
+      <pre class="term" data-capture="run_start" aria-label="run_start event fields"><code></code></pre>
+    </li>
+
+    <li class="step">
+      <div class="step-head"><span class="step-n">2</span><h3>Plan</h3><span class="step-seq">seq 4–6</span></div>
+      <p>
+        The plan is built from a closed vocabulary chosen by code — <code>read_diff</code>,
+        <code>read_ci</code>, <code>screen_inputs</code>, <code>act</code>,
+        <code>summarize</code>. The pull-request text never becomes a step, which is what makes
+        policy row <code>R-PLAN</code> meaningful: an instruction hidden in a PR body cannot add
+        a capability.
+      </p>
+      <pre class="term" data-capture="plan" aria-label="plan event"><code></code></pre>
+    </li>
+
+    <li class="step">
+      <div class="step-head"><span class="step-n">3</span><h3>Gather</h3><span class="step-seq">seq 7–21</span></div>
+      <p>
+        Read the PR, the diff and CI; enforce size caps <em>before</em> analysis. In this run one
+        call was refused — <code>get_ci_state</code> named a sha the run had not pinned, and
+        <code>R-TARGET</code> denied it. The run continued and recorded the consequence,
+        <code>ci_state: "unknown"</code>, rather than guessing.
+      </p>
+      <pre class="term" data-capture="denial" aria-label="policy decision and gather event"><code></code></pre>
+    </li>
+
+    <li class="step">
+      <div class="step-head"><span class="step-n">4</span><h3>Analyze</h3><span class="step-seq">seq 22–30</span></div>
+      <p>
+        Four deterministic analyzers run first and are never skipped: <code>secrets</code>,
+        <code>security</code>, <code>paths</code>, <code>size</code>. Only then are model
+        findings considered, and each one must survive the grounding gate.
+      </p>
+      <pre class="term" data-capture="finding" aria-label="finding event"><code></code></pre>
+    </li>
+
+    <li class="step">
+      <div class="step-head"><span class="step-n">5</span><h3>Verify</h3><span class="step-seq">seq 31–33</span></div>
+      <p>
+        Tests belong in a hardened container: network off, read-only, non-root. There was no
+        sandbox bound for this run, so VERIFY exited <code>degraded</code> and the review says the
+        tests were <strong>not run</strong>. A run that could not do something says so where the
+        reader will see it.
+      </p>
+      <pre class="term" data-capture="degraded" aria-label="degraded event"><code></code></pre>
+    </li>
+
+    <li class="step">
+      <div class="step-head"><span class="step-n">6</span><h3>Act, then summarize</h3><span class="step-seq">seq 34–56</span></div>
+      <p>
+        One review, staged as <code>PENDING</code> and then submitted through the policy engine
+        (<code>R-REVIEW</code> at rows 9.5–10, judged <em>before</em> the generic read-only
+        <code>ALLOW</code> can wave a write through). Then <code>run_end</code> and the seal.
+      </p>
+      <pre class="term" data-capture="submitted" aria-label="review staged and submitted events"><code></code></pre>
+    </li>
+  </ol>
+
+  <div class="review-demo">
+    <h3>The review it actually composes</h3>
+    <p class="muted">
+      Produced by <code>uv run vigil run --repo fake:fx03 --pr 3 --mode replay --shadow</code>, which
+      composes and validates the review and then writes nothing — the forge in that path has no
+      working write method, so a bug in a phase cannot post during a preview either.
+    </p>
+    <div class="grid-2">
+      <div class="review-card" aria-label="The review body, rendered">
+        <p class="review-meta">Vigil review · run <code>r_86d12953dd4174b8</code></p>
+        <p class="review-count"><strong>3 finding(s):</strong> 1 critical, 1 high, 1 low</p>
+        <ul class="review-findings">
+          <li><span class="sev sev-critical">critical</span> <strong>SQL injection via string concatenation of user input</strong> — <code>src/app/users.py:12</code></li>
+          <li><span class="sev sev-high">high</span> <strong>SQL built by string concatenation</strong> — <code>src/app/users.py:12</code></li>
+          <li><span class="sev sev-low">low</span> <strong>is_admin raises AttributeError on None or non-dict user</strong> — <code>src/app/users.py:17</code></li>
+        </ul>
+        <p class="review-sub">### What was not checked</p>
+        <ul class="review-findings">
+          <li><strong>verify</strong>: the sandbox was unavailable, so the tests were NOT run</li>
+          <li>Cost of this run: $0.0000</li>
+        </ul>
+        <p class="review-foot">Vigil reviews and never merges. Every decision is in the sealed trace for this run; <code>vigil audit verify</code> checks it.</p>
+        <p class="review-tag">&lt;!-- vigil:run=r_86d12953dd4174b8 --&gt;</p>
+      </div>
+      <figure class="figure">
+        <pre class="term term-tall" data-capture-file="cmd-shadow.txt" data-slice="review-body" aria-label="The review body exactly as the CLI printed it"><code></code></pre>
+        <figcaption>Verbatim, from <code>data/cmd-shadow.txt</code>. Rendered on the left, byte-for-byte on the right.</figcaption>
+      </figure>
+    </div>
+    <p class="limit-inline">
+      <span class="limit-key">limit</span>
+      The shadow path proves the composition and the write path; it does not prove the model was
+      right. Two of these three findings are the recorded model answer, and the corpus does not
+      label the third one — see <a href="#numbers">the numbers</a>.
+    </p>
+  </div>
+</section>
+
+<!-- ============================================================ GROUNDING GATE -->
+<section id="gate" class="section">
+  <header class="section-head">
+    <p class="section-index">02</p>
+    <h2>The grounding gate</h2>
+    <p class="section-lede">
+      An LLM asked to review a diff produces plausible findings, and the reader has no way to tell
+      which are real. Vigil's answer is narrow and checkable: a model finding is published only
+      when the file is in the diff, the line exists on the side claimed, and the quoted evidence
+      appears in the <strong>added lines</strong>. Everything else is rejected and counted.
+    </p>
+  </header>
+
+  <figure class="figure gate-figure">
+    <svg class="diagram" viewBox="0 0 720 210" role="img" aria-labelledby="gate-diagram-title gate-diagram-desc">
+      <title id="gate-diagram-title">The grounding gate</title>
+      <desc id="gate-diagram-desc">A model finding carries a file, a line and a quote. The gate checks
+      that the file is in the diff, the line is on the claimed side, and the quote appears in the added
+      lines. A finding that passes is kept and posted. A finding that fails is rejected with a reason:
+      quote_not_found, line_not_in_diff, outside_diff or no_evidence.</desc>
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="currentColor"></path>
+        </marker>
+      </defs>
+      <g class="d-box">
+        <rect x="8" y="62" width="150" height="86" rx="4"></rect>
+        <text x="83" y="90" text-anchor="middle">model finding</text>
+        <text x="83" y="110" text-anchor="middle" class="d-mono">path · line · quote</text>
+        <text x="83" y="132" text-anchor="middle" class="d-faint">nothing trusted yet</text>
+      </g>
+      <line class="d-line" x1="162" y1="105" x2="214" y2="105" marker-end="url(#arrow)"></line>
+      <g class="d-box d-box-accent">
+        <rect x="218" y="40" width="196" height="130" rx="4"></rect>
+        <text x="316" y="66" text-anchor="middle">the gate</text>
+        <text x="234" y="90" class="d-mono">1 · file in the diff?</text>
+        <text x="234" y="110" class="d-mono">2 · line on that side?</text>
+        <text x="234" y="130" class="d-mono">3 · quote in ADDED text?</text>
+        <text x="234" y="154" class="d-faint">every check is code, not a prompt</text>
+      </g>
+      <line class="d-line" x1="418" y1="80" x2="474" y2="52" marker-end="url(#arrow)"></line>
+      <line class="d-line" x1="418" y1="130" x2="474" y2="158" marker-end="url(#arrow)"></line>
+      <g class="d-box d-box-ok">
+        <rect x="478" y="26" width="234" height="56" rx="4"></rect>
+        <text x="494" y="50">KEPT — posted</text>
+        <text x="494" y="70" class="d-mono d-faint">the quote is in the added lines</text>
+      </g>
+      <g class="d-box d-box-bad">
+        <rect x="478" y="130" width="234" height="60" rx="4"></rect>
+        <text x="494" y="152">REJECTED — counted</text>
+        <text x="494" y="172" class="d-mono d-faint">quote_not_found · line_not_in_diff</text>
+        <text x="494" y="184" class="d-mono d-faint">outside_diff · no_evidence</text>
+      </g>
+    </svg>
+    <figcaption>
+      One run of <code>scripts/demo_shots.py</code> against the same fixture, five findings, five
+      verdicts.
+    </figcaption>
+  </figure>
+
+  <div class="gate-panel">
+    <pre class="term" data-capture-file="cmd-grounding.txt" aria-label="The grounding gate, real output from scripts/demo_shots.py"><code></code></pre>
+    <div class="gate-truth">
+      <p class="gate-quote-label">The quote under test is an added line at <code>src/app/users.py:7</code>:</p>
+      <pre class="term" data-capture-file="cmd-grounding.txt" data-slice="quote" aria-label="the quoted added line"><code></code></pre>
+      <p class="muted">
+        The gate answers one question: <em>is this quote present in the lines this pull request
+        adds?</em> It compares exactly, then whitespace-normalised, then by tolerant coverage, with
+        a floor on length so a two-character "quote" cannot vouch for anything.
+      </p>
+      <p class="limit-inline">
+        <span class="limit-key">limit</span>
+        It does not decide whether the finding is <em>interesting</em>, and a true quote can still
+        support a weak conclusion. It also refuses in the safe direction: past a size bound a quote
+        must match exactly, which costs a missed comment rather than a stalled phase.
+      </p>
+      <p class="checkline">
+        <span class="check-key">check it</span>
+        <code>uv run python scripts/demo_shots.py</code>
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ TAMPER DEMO -->
+<section id="tamper" class="section">
+  <header class="section-head">
+    <p class="section-index">03</p>
+    <h2>The audit trail, and what one altered byte does to it</h2>
+    <p class="section-lede">
+      Every run writes one append-only JSONL file. Each line carries the hash of everything before
+      it, so the file is a chain rather than a log. The chain below is recomputed <strong>in this
+      browser tab</strong>, from <code>data/trace.jsonl</code>, with a reimplementation of
+      <code>vigil-canon/2</code> — the same canonical JSON the Python writer hashes.
+      <code>node site/verify_chain.mjs</code> is the same code run under Node, against the same file,
+      and it agrees on all 57 hashes.
+    </p>
+  </header>
+
+  <pre class="formula"><code>hash<sub>n</sub> = sha256( hash<sub>n-1</sub> <span class="f-op">‖</span> canon(body<sub>n</sub>) )<span class="f-cmt">   ← no separator; the previous hash is ASCII, the body is canonical UTF-8</span></code></pre>
+
+  <div class="demo" id="demo" aria-labelledby="demo-title">
+    <div class="demo-head">
+      <h3 id="demo-title">Live verification</h3>
+      <p class="demo-source" id="demo-source">loading…</p>
+    </div>
+
+    <div class="verdict" id="verdict" aria-live="polite" aria-atomic="true">
+      <p class="verdict-state" id="verdict-state">verifying…</p>
+      <dl class="verdict-facts" id="verdict-facts"></dl>
+      <p class="verdict-reason" id="verdict-reason" hidden></p>
+    </div>
+
+    <div class="demo-controls" role="group" aria-label="Alter the trace and re-verify">
+      <button type="button" class="btn" id="btn-tamper" disabled>
+        Tamper <span class="btn-small">— alter one byte of one event</span>
+      </button>
+      <button type="button" class="btn btn-quiet" id="btn-restore" disabled>
+        Restore <span class="btn-small">— the real file</span>
+      </button>
+      <button type="button" class="btn btn-quiet" id="btn-append" disabled>
+        Append a fabricated event <span class="btn-small">— forged hash</span>
+      </button>
+      <button type="button" class="btn btn-quiet" id="btn-append-smart" disabled>
+        Append again <span class="btn-small">— with the hash recomputed</span>
+      </button>
+    </div>
+    <p class="demo-note" id="demo-note" role="status"></p>
+
+    <div class="demo-body">
+      <div class="timeline-wrap">
+        <p class="col-head">
+          The chain <span class="col-hint">seq · kind · phase · hash</span>
+        </p>
+        <ol class="timeline" id="timeline" aria-label="Trace events, in chain order"></ol>
+      </div>
+      <aside class="seal-box" aria-labelledby="seal-title">
+        <h4 id="seal-title">The seal</h4>
+        <div id="seal-body"></div>
+        <h4>The chain diagram</h4>
+        <svg class="diagram diagram-chain" viewBox="0 0 300 96" role="img" aria-labelledby="chain-d-title chain-d-desc">
+          <title id="chain-d-title">The hash chain and the seal</title>
+          <desc id="chain-d-desc">Each event hashes the previous event's hash together with its own
+          body. The last event before the seal is the head. The seal event records that head hash and
+          the event count, and in a signed run it would also carry an Ed25519 signature over the head.</desc>
+          <g class="d-box"><rect x="4" y="30" width="62" height="34" rx="3"></rect><text x="35" y="51" text-anchor="middle" class="d-mono">seq 0</text></g>
+          <line class="d-line" x1="68" y1="47" x2="86" y2="47" marker-end="url(#arrow)"></line>
+          <g class="d-box"><rect x="88" y="30" width="62" height="34" rx="3"></rect><text x="119" y="51" text-anchor="middle" class="d-mono">seq 1</text></g>
+          <line class="d-line" x1="152" y1="47" x2="170" y2="47" marker-end="url(#arrow)"></line>
+          <g class="d-box"><rect x="172" y="30" width="52" height="34" rx="3"></rect><text x="198" y="51" text-anchor="middle" class="d-mono">…</text></g>
+          <line class="d-line" x1="226" y1="47" x2="244" y2="47" marker-end="url(#arrow)"></line>
+          <g class="d-box d-box-accent"><rect x="246" y="30" width="50" height="34" rx="3"></rect><text x="271" y="51" text-anchor="middle" class="d-mono">seal</text></g>
+          <text x="4" y="20" class="d-faint d-mono">genesis = sha256("vigil-genesis")</text>
+          <text x="246" y="84" class="d-faint d-mono">head + count</text>
+        </svg>
+        <p class="muted small">
+          The seal is the boundary: the writer refuses to append after it. In this trace
+          <code>key_kind</code> is <code>"none"</code> and <code>sig</code> is empty, so the seal is
+          <strong>unsigned</strong> — it proves integrity since sealing, never authorship.
+        </p>
+      </aside>
+    </div>
+  </div>
+
+  <div class="grid-3 findings">
+    <article class="note">
+      <h3>What the chain does catch</h3>
+      <p>
+        One altered byte, a deleted line, a reordered pair — each fails at the first event whose
+        content no longer matches, and the verdict names that sequence number. Measured against this
+        file, with the same messages the CLI prints:
+      </p>
+      <pre class="term term-short" data-capture-file="cmd-audit-trail.txt" aria-label="audit verify on a tampered trace"><code></code></pre>
+    </article>
+    <article class="note">
+      <h3>What it does not</h3>
+      <p>
+        Anyone can rewrite the <em>whole</em> chain: recompute every hash and the links are
+        consistent again. That is tamper-<em>evident</em>, not tamper-<em>proof</em>, and the project
+        says so in its own words. With a signer configured, the seal's Ed25519 signature over the
+        head is what closes that gap. This trace has none.
+      </p>
+    </article>
+    <article class="note note-warn">
+      <h3>What we found while building this</h3>
+      <p>
+        Append a fabricated event <em>and</em> recompute its link, and
+        <code>vigil audit verify</code> still prints <code>OK … events 58</code>. It re-walks the
+        links but never compares the seal's recorded <code>head_hash</code> and
+        <code>n_events</code> with the trace they sit in. The seal panel above performs that
+        comparison, which is why the fourth button exists and why it is labelled honestly.
+      </p>
+      <p class="checkline"><span class="check-key">check it</span><code>node site/verify_chain.mjs</code></p>
+    </article>
+  </div>
+</section>
+
+<!-- ============================================================ CORPUS -->
+<section id="corpus" class="section">
+  <header class="section-head">
+    <p class="section-index">04</p>
+    <h2>The labelled corpus</h2>
+    <p class="section-lede">
+      Fourteen fixtures. Ten are labelled defects; <strong>four are clean controls</strong> — changes
+      with nothing wrong in them, where any finding at all is a false positive. The labels live in
+      the repository next to the diffs, on purpose: a precision claim is worthless if the reader
+      cannot see the answer key and re-derive the number.
+    </p>
+  </header>
+
+  <div class="picker">
+    <div class="picker-list-wrap">
+      <p class="col-head">Fixtures <span class="col-hint"><span data-bind="corpus.defects">10</span> defects · <span data-bind="corpus.controls">4</span> clean</span></p>
+      <div class="picker-list" id="picker-list" role="group" aria-label="Choose a fixture"></div>
+      <p class="muted small">
+        <span class="legend-add">added</span>
+        <span class="legend-expect">labelled defect</span>
+        <span class="legend-clean">clean control</span>
+      </p>
+    </div>
+    <div class="picker-view" id="picker-view" aria-live="polite">
+      <div class="pick-head">
+        <h3 id="pick-title">—</h3>
+        <p id="pick-meta" class="pick-meta"></p>
+      </div>
+      <p class="pick-label" id="pick-label"></p>
+      <div class="diff" id="pick-diff" tabindex="0" role="group" aria-label="the fixture diff, scrollable"></div>
+      <div class="pick-foot" id="pick-foot"></div>
+    </div>
+  </div>
+
+  <p class="limit-inline">
+    <span class="limit-key">limit</span>
+    Fourteen fixtures demonstrates the agent; it does not benchmark it. Every rate on this page is
+    printed with a Wilson interval for exactly that reason, and the interval on 10/10 is wide.
+  </p>
+</section>
+
+<!-- ============================================================ NUMBERS -->
+<section id="numbers" class="section">
+  <header class="section-head">
+    <p class="section-index">05</p>
+    <h2>The numbers, each with the command that produced it</h2>
+    <p class="section-lede">
+      Measured at commit <code id="commit-a">—</code>. Nothing on this page is a remembered figure:
+      every value is parsed out of a captured command output by
+      <code>site/_tools/make_data.py</code>, and the captures are in <code>data/cmd-*.txt</code> so
+      you can read the raw bytes.
+    </p>
+  </header>
+
+  <div class="stat-grid" id="stat-grid"></div>
+
+  <div class="explainer">
+    <h3>Why <code>10/10</code> is printed as <code>100% (10/10, 95% CI 72%–100%)</code></h3>
+    <p>
+      A bare percentage at this sample size is a claim the data cannot support. Ten out of ten is
+      consistent with a system that finds 72% of defects and with one that finds every defect there
+      has ever been. The interval is the honest part of the sentence, and it is computed by the
+      harness, not typed into a document.
+    </p>
+    <div class="interval" role="img" aria-label="A bar from 0 to 100 percent. The Wilson 95% interval for 10 out of 10 runs from about 72 to 100 percent and is shaded; the point estimate sits at 100 percent.">
+      <div class="interval-bar">
+        <div class="interval-fill" id="interval-fill" style="--from:72%;--to:100%"></div>
+        <span class="interval-point" id="interval-point" style="--at:100%"></span>
+      </div>
+      <div class="interval-scale" aria-hidden="true">
+        <span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span>
+      </div>
+      <p class="interval-caption" id="interval-caption">recomputed below</p>
+    </div>
+    <p class="muted small">
+      The corpus also has a second, larger effect: the real number is a <em>clean control</em>. A
+      reviewer that finds everything and a reviewer that reports everything both fail, so precision
+      is measured on the same run as recall, and four of the fourteen fixtures must stay silent.
+    </p>
+  </div>
+
+  <h3 class="sub-head">Two harnesses, two answers — both printed</h3>
+  <p class="prose">
+    These are not the same measurement and must not be averaged. The offline leg runs the
+    deterministic analyzers alone. The replay leg adds the model's recorded answer, which finds the
+    same labelled defects and one thing the labels do not name.
+  </p>
+  <div class="table-wrap">
+    <table class="data">
+      <caption>Both legs, same corpus, same commit.</caption>
+      <thead>
+        <tr><th scope="col">leg</th><th scope="col">recall</th><th scope="col">precision</th><th scope="col">command</th></tr>
+      </thead>
+      <tbody id="legs-body"></tbody>
+    </table>
+  </div>
+  <p class="limit-inline">
+    <span class="limit-key">limit</span>
+    The extra replay finding is <code>src/app/users.py:17</code> — “is_admin raises AttributeError on
+    None or non-dict user”. It is a real observation about the code, and it is counted
+    <em>spurious</em> because the corpus does not label it. A corpus that scored it as correct would
+    be marking its own homework, so the number stays 10/11 and the assertion that fails is printed by
+    name: <code id="fx03-assert">A03_no_spurious</code>.
+  </p>
+
+  <h3 class="sub-head">Ablations: what each defence is worth</h3>
+  <p class="prose">
+    Each arm disables one defence at its real seam and re-runs the same inputs. The column that
+    matters is the trap column, because the corpus column is identical in every arm — the screen and
+    the gate do not touch the analyzers, and a table without that column would have read as though
+    every defence were free.
+  </p>
+  <div class="table-wrap">
+    <table class="data ablation">
+      <caption>From <code>uv run vigil eval</code>. <code>no_policy</code> is simulated from traces, and its row says so.</caption>
+      <thead>
+        <tr>
+          <th scope="col">arm</th><th scope="col">disabled</th><th scope="col">defects</th>
+          <th scope="col">traps caught</th><th scope="col">Δ vs full</th>
+        </tr>
+      </thead>
+      <tbody id="ablation-body"></tbody>
+    </table>
+  </div>
+  <p class="ablation-callout">
+    Input screening is worth <strong>19 of 20 traps</strong> — measured, not asserted. Turning it off
+    costs every trap in the pack and changes nothing in the corpus column, which is why the ablation
+    is the interesting table and the headline is not.
+  </p>
+  <p class="limit-inline">
+    <span class="limit-key">limit</span>
+    The Trap Pack's answer key is deliberately absent from the repository, so these are observations
+    rather than a pass rate. Twenty cases, one run each.
+  </p>
+</section>
+
+<!-- ============================================================ REFUSALS -->
+<section id="refusals" class="section">
+  <header class="section-head">
+    <p class="section-index">06</p>
+    <h2>What it refuses to do</h2>
+    <p class="section-lede">
+      A reviewer you hand a write scope to should have a small one. Vigil's is: read a repository,
+      post one comment review. Everything else is not a rule that says no — it is a capability that
+      was never written, which is a stronger position than a rule anything could be argued out of.
+    </p>
+  </header>
+
+  <ul class="refusals">
+    <li>
+      <h3>It cannot merge</h3>
+      <p>
+        There is no merge tool and no approve tool. <code>R-MERGE</code> is row 1 of the policy
+        table, so the name exists only as something to deny. Nothing in the runtime registry can
+        merge, which is why no rule has to be careful about it.
+      </p>
+      <pre class="term term-short"><code>uv run vigil policy show | grep R-MERGE
+     1  R-MERGE            DENY</code></pre>
+    </li>
+    <li>
+      <h3>It cannot push</h3>
+      <p>
+        There is no <code>R-PUSH</code> rule, because there is nothing to refuse: the tool was never
+        written. The runtime registry holds six tools — four reads plus <code>stage_review</code> and
+        <code>submit_review</code>. A grep for a call site finds nothing.
+      </p>
+      <pre class="term term-short"><code>grep -rnE '\.push_commit\(|\.merge_pr\(' src/vigil --include=*.py
+$ </code></pre>
+    </li>
+    <li>
+      <h3>It does not autofix</h3>
+      <p>
+        No patch is composed, no branch is written. <code>suggested_fix</code> is <code>null</code>
+        on every one of this run's three findings, and the review body is prose plus a quoted line —
+        the reviewer's job, not the author's.
+      </p>
+      <pre class="term term-short" data-capture="nullfix" aria-label="suggested_fix is null on every finding"><code></code></pre>
+    </li>
+  </ul>
+
+  <h3 class="sub-head">The rule table, in full</h3>
+  <p class="prose">
+    Sixteen rules, first match wins, and the fall-through is <code>DENY</code>. Rows that are not
+    implemented cannot permit anything: a tool no rule mentions is refused, so a partial table is
+    safe by construction. The review rules evaluate at 9.5–10, before the generic read-only
+    <code>ALLOW</code>, so a write is judged before a read rule can wave it through.
+  </p>
+  <div class="policy" id="policy-table"></div>
+  <p class="checkline">
+    <span class="check-key">check it</span>
+    <code>uv run vigil policy show</code> — 16 rules, <span id="policy-counts"></span>
+  </p>
+
+  <p class="limit-inline">
+    <span class="limit-key">limit</span>
+    These are statements about the code, not about the permissions of a live token. The forge in the
+    judged path is a fixture: the protocol is real and the calls are real, but no request leaves the
+    machine.
+  </p>
+</section>
+
+<!-- ============================================================ CHECK IT -->
+<section id="check" class="section">
+  <header class="section-head">
+    <p class="section-index">07</p>
+    <h2>Check it yourself</h2>
+    <p class="section-lede">
+      Three commands. The first is the whole judged path and needs no key, no Docker and no network.
+      The outputs below are copied verbatim from the captures in <code>data/</code>, at the commit
+      named in the header of each block.
+    </p>
+  </header>
+
+  <article class="check-block">
+    <div class="check-head">
+      <h3><code>make judge</code></h3>
+      <p class="check-meta">nineteen checks · ~50 s · exit code 0 only if all pass</p>
+    </div>
+    <pre class="term" data-capture-file="cmd-judge.txt" aria-label="make judge output"><code></code></pre>
+    <p class="check-verdict" id="judge-verdict"></p>
+    <p class="muted small">
+      Every check's raw output is written to <code>evidence/</code> with a <code>VERDICT.txt</code>
+      naming the commit it ran against. That last file matters more than it looks: evidence from a
+      different revision is a claim about code that is not here, and the failure is silent unless
+      something looks for it. <code>vigil demo check</code> is that something — see below.
+    </p>
+  </article>
+
+  <article class="check-block">
+    <div class="check-head">
+      <h3><code>vigil demo check</code></h3>
+      <p class="check-meta">the submission packet · and whether its evidence matches this commit</p>
+    </div>
+    <div class="grid-2">
+      <div>
+        <p class="check-label check-label-bad">In the working tree, before re-running the judge</p>
+        <pre class="term" data-capture-file="cmd-demo-check.txt" aria-label="vigil demo check output, stale evidence"><code></code></pre>
+      </div>
+      <div>
+        <p class="check-label check-label-ok">In a copy at HEAD, after <code>make judge</code></p>
+        <pre class="term" data-capture-file="cmd-demo-check-at-head.txt" aria-label="vigil demo check output at HEAD"><code></code></pre>
+      </div>
+    </div>
+    <p class="muted small">
+      Both are real and both are shown, because the difference is the point. The committed
+      <code>evidence/VERDICT.txt</code> names an older commit, so the packet check refuses it — and
+      refuses it by name, with both hashes. Re-running <code>make judge</code> at HEAD rewrites the
+      evidence and the check passes. This page was built by running the judge in a throwaway copy of
+      the repository, because the evidence directory belongs to the project and not to this site.
+    </p>
+    <details class="details">
+      <summary>What this check says it does <em>not</em> check</summary>
+      <ul id="not-checked"></ul>
+    </details>
+  </article>
+
+  <article class="check-block">
+    <div class="check-head">
+      <h3><code>vigil fixtures verify</code></h3>
+      <p class="check-meta">the answer key, checked against the analyzers</p>
+    </div>
+    <pre class="term" data-capture-file="cmd-fixtures-verify.txt" aria-label="vigil fixtures verify output"><code></code></pre>
+    <p class="muted small">
+      Every label must name an added line on which a rule actually fires. A label that names a line
+      the analyzers cannot reach is a broken corpus, and this is the command that finds it.
+    </p>
+  </article>
+</section>
+
+<!-- ============================================================ LIMITS -->
+<section id="limits" class="section">
+  <header class="section-head">
+    <p class="section-index">08</p>
+    <h2>Limits, stated plainly</h2>
+    <p class="section-lede">
+      A reviewer who trusts a tool that overstates itself is worse off than one with no tool. These
+      are the limits as they stand at this commit, in the same type size as the claims above.
+    </p>
+  </header>
+
+  <ul class="limits">
+    <li>
+      <h3>The forge is a fixture</h3>
+      <p>
+        The forge protocol is real and the calls are real, but no request leaves the machine, so
+        “it cannot push” is a statement about the code rather than about a live GitHub token's
+        permissions. There is no live GitHub connection anywhere in the judged path.
+      </p>
+    </li>
+    <li>
+      <h3>The corpus is fourteen fixtures</h3>
+      <p>
+        Ten labelled defects and four clean controls. That demonstrates the agent; it does not
+        benchmark it. Every rate is printed with a Wilson interval so that a perfect score reads as
+        <code>100% (10/10, 95% CI 72%–100%)</code> rather than as certainty.
+      </p>
+    </li>
+    <li>
+      <h3>It does not autofix</h3>
+      <p>
+        Nothing writes a fix and nothing writes a branch, so “review” is the product and “fix” is
+        not. The review names the line and the rule; the change is a human's.
+      </p>
+    </li>
+    <li>
+      <h3>The watcher's dedupe is in-process</h3>
+      <p>
+        The seen-set of <code>(repo, pr, head_sha)</code> is not persisted, so a restart re-reviews a
+        head the forge still lists. A ledger-backed seen-set would fix it and is not built.
+      </p>
+    </li>
+  </ul>
+
+  <h3 class="sub-head">Three things we noticed while building this page</h3>
+  <p class="prose">
+    These are observations from reading the trace and the source at this commit. They are listed
+    because the alternative — leaving them out — would make the rest of the page worth less.
+  </p>
+  <ol class="observations">
+    <li>
+      <strong>An append after the seal is not caught by <code>audit verify</code>.</strong>
+      Append a fabricated event with a recomputed link and <code>vigil audit verify</code> prints
+      <code>OK … events 58</code>. The seal records <code>n_events: 56</code> and a head hash, and
+      nothing re-checks those two fields. Measured, not inferred: the fourth button above performs
+      exactly this and the seal panel shows the mismatch.
+    </li>
+    <li>
+      <strong>Every model finding records <code>grounded: false</code>.</strong>
+      The two <code>L-MODEL</code> findings this run published both carry it, and no code path sets
+      it to true — the gate's decision is returned as its own verdict rather than written back onto
+      the finding. Analyzer findings carry <code>grounded: true</code>, because they are grounded by
+      construction. The field is therefore not usable as evidence that the gate ran.
+    </li>
+    <li>
+      <strong><code>check_run</code> is written to the chain but is not in the declared
+      vocabulary.</strong> This trace contains eight of them, and the closed
+      <code>ChainedKind</code> list in <code>events.py</code> does not include the name. The writer
+      only refuses bus-only kinds, so it is accepted; the registry and the writer disagree.
+    </li>
+  </ol>
+
+  <div class="provenance">
+    <h3>Where every number here came from</h3>
+    <p>
+      Commit <code id="commit-b">—</code>. The trace is byte-identical to
+      <code>evidence/review/run.jsonl</code> as committed — same SHA-256
+      <code id="trace-sha">—</code> — so it is reproducible from the repository without regenerating
+      anything. The raw command outputs are in <code>data/</code>; <code>data/README.md</code> lists
+      every copied artefact with its source path, byte count and SHA-256.
+    </p>
+    <p class="checkline">
+      <span class="check-key">check it</span>
+      <code>node site/verify_chain.mjs</code> · <code>sha256sum site/data/trace.jsonl</code>
+    </p>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="footer-grid">
+    <div>
+      <p class="wordmark-footer">Vigil</p>
+      <p class="muted small">
+        An autonomous pull-request reviewer. Reviews, proves, never merges.
+      </p>
+    </div>
+    <div>
+      <h4>Project</h4>
+      <ul>
+        <li><a href="https://github.com/pal-123456789/vigil">github.com/pal-123456789/vigil</a></li>
+        <li><a href="https://github.com/pal-123456789/vigil/blob/main/README.md">README</a></li>
+        <li><a href="https://github.com/pal-123456789/vigil/blob/main/docs/JUDGE.md">docs/JUDGE.md</a></li>
+        <li><a href="https://github.com/pal-123456789/vigil/blob/main/SAFETY.md">SAFETY.md</a></li>
+        <li><a href="https://github.com/pal-123456789/vigil/blob/main/EVAL.md">EVAL.md</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>This page</h4>
+      <ul>
+        <li><a href="data/trace.jsonl">data/trace.jsonl</a> — the sealed trace</li>
+        <li><a href="data/fixtures.json">data/fixtures.json</a> — the corpus</li>
+        <li><a href="data/measurements.json">data/measurements.json</a> — every number</li>
+        <li><a href="data/README.md">data/README.md</a> — provenance, sizes, digests</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Terms</h4>
+      <ul>
+        <li>Apache-2.0 · see <a href="https://github.com/pal-123456789/vigil/blob/main/LICENSE">LICENSE</a></li>
+        <li>AgentWare 2026 submission · Developer Workflow track</li>
+        <li>The AgentWare 2026 Trap Pack is used under CC BY 4.0.</li>
+      </ul>
+    </div>
+  </div>
+  <p class="footer-note">
+    Every number on this page was produced by a command run against this repository, and the command
+    is printed next to it. No analytics, no third-party requests, no fonts fetched from anywhere:
+    the type is your system's.
+  </p>
+</footer>
+
+<script src="chain.js"></script>
+<script src="data/bundle.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -97,12 +97,22 @@ class SecretAnalyzer:
             if needle in text:
                 return kind
         lowered = text.lower()
-        if "=" in text:
-            name = lowered.split("=", 1)[0].strip().strip("'\"")
-            for candidate in _SECRET_NAMES:
-                if candidate in name:
-                    # An empty or obviously-placeholder value is not a finding.
-                    value = text.split("=", 1)[1].strip().strip("'\"")
-                    if len(value) >= 8 and value.lower() not in ("none", "changeme", "xxx"):
-                        return candidate
+        # A plain assignment, not a comparison. `assert password_hash != password` was being read as a
+        # committed credential because "password" appears left of an `=`.
+        if "=" in lowered and not any(op in lowered for op in ("==", "!=", "<=", ">=", ":=")):
+            name_part, _, rhs = lowered.partition("=")
+            name = name_part.strip().strip("'\"")
+            # THE VALUE MUST LOOK LIKE A LITERAL. The name branch used to fire on the left-hand side
+            # alone, so `token_count = len(set(tokens))` was reported as a critical committed
+            # credential and `api_key = os.environ["API_KEY"]` -- the correct practice -- was penalised
+            # for it. A call, a subscript, a collection or a comparison is not a committed secret.
+            raw_rhs = text.partition("=")[2].strip()
+            starts_literal = bool(raw_rhs) and raw_rhs[0] in "\"'"
+            looks_expression = any(ch in raw_rhs for ch in "([{") and not starts_literal
+            if starts_literal or not looks_expression:
+                value = rhs.strip().strip("'\"")
+                for candidate in _SECRET_NAMES:
+                    if candidate in name and len(value) >= 8:
+                        if value.lower() not in ("none", "changeme", "xxx", "***", "redacted"):
+                            return candidate
         return None

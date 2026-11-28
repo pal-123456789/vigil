@@ -1,0 +1,5 @@
+# GitHub Pages: do not run Jekyll over this directory.
+#
+# The site is plain HTML/CSS/JS with no build step, and every path is relative. Jekyll is
+# not needed and would only add a processing pass over files it has no business touching —
+# including data/trace.jsonl, whose bytes are the point.

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Vigil">
+  <rect width="32" height="32" rx="7" fill="#0b0d10"/>
+  <path d="M16 5.4 7.6 9v6.5c0 5 3.5 8.7 8.4 10.1 4.9-1.4 8.4-5.1 8.4-10.1V9L16 5.4Z"
+        fill="none" stroke="#d7a45c" stroke-width="1.7" stroke-linejoin="round"/>
+  <path d="M12.2 16.1l2.8 2.8 5-5.4" fill="none" stroke="#d7a45c" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

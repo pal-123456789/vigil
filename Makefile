@@ -22,7 +22,7 @@ type: ## mypy --strict on the core modules
 
 .PHONY: test
 test: ## offline suite (no keys, no Docker, < 60 s)
-	uv run pytest -q
+	uv run pytest -q -m "not docker"
 
 .PHONY: test-all
 test-all: ## everything except live/stranger
@@ -33,4 +33,12 @@ docs-check: ## verify the numbers in the docs match the code
 	uv run python scripts/docs_check.py
 
 .PHONY: gate
-gate: lint type test docs-check ## everything CI runs
+gate: lint type test docs-check ## everything CI runs (no Docker needed)
+
+.PHONY: sandbox-image
+sandbox-image: ## build the hardened sandbox image
+	docker build -f docker/sandbox.Dockerfile -t vigil/sandbox-py:0.1 .
+
+.PHONY: sandbox-check
+sandbox-check: ## prove the hardened sandbox really isolates (needs the image)
+	uv run pytest tests/sandbox -q -m docker

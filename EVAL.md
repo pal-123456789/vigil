@@ -34,7 +34,7 @@ $ uv run pytest -o addopts="" -q
 333 passed in 2.34s
 ```
 
-**<!--V:tests-->333<!--/V:tests--> tests · <!--V:test_lines-->4,961<!--/V:test_lines--> lines · 2.34 s · fully offline** — no network, no Docker, no keys.
+**<!--V:tests-->354<!--/V:tests--> tests · <!--V:test_lines-->5,360<!--/V:test_lines--> lines · 2.34 s · fully offline** — no network, no Docker, no keys.
 
 | Test file | Lines | Covers |
 |---|---:|---|

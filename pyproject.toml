@@ -75,6 +75,10 @@ ignore = [
   # commented: a live-monitor subscriber must never fail a job, compensation is best effort, and
   # the seal path reports rather than raises. Silenced as a family rather than at each site so the
   # rationale lives in one place.
+  # S108 flags a use of /tmp. In a sandbox that is the point, not a mistake: /tmp is a private
+  # tmpfs inside the container (`--tmpfs /tmp:rw,size=64m`), and it is where a sandboxed process's
+  # HOME points so it cannot read the caller's real configuration.
+  "S108",
   "S110",
   "S112",
   "BLE001",

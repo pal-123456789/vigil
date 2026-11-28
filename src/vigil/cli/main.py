@@ -66,7 +66,10 @@ def run(
     from vigil.trace.writer import verify_file
 
     try:
+        import os as _os
+
         settings = load_settings()
+        watch_home = Path(_os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
         deps, resolved_head, resolved_repo = _build_deps(repo, mode, settings, trace_dir)
         if sandbox:
             _attach_sandbox(deps, tree)
@@ -85,7 +88,11 @@ def run(
             deps=deps,
             trace_path=((trace_dir / "run.jsonl") if trace_dir else None),
         )
-        summary = asyncio.run(wired.drive())
+        # The kill-file channels (`~/.vigil/STOP` and `~/.vigil/kill/<run_id>`) are the ones that
+        # need no server, no port and no protocol -- which is exactly why they matter. They are
+        # worthless unless somebody READS the files, and nothing did: `vigil kill` wrote them and no
+        # run ever looked. The watchdog starts here, so `touch ~/.vigil/STOP` stops a running review.
+        summary = asyncio.run(_drive_with_watchdog(wired, watch_home))
         verdict = verify_file(wired.trace_path)
         summary["trace"] = str(wired.trace_path)
         summary["chain_ok"] = bool(verdict.get("ok"))
@@ -113,8 +120,73 @@ def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> 
         return ToolDeps(forge=FixtureForge(fixture)), fixture.head_sha, fixture.repo
     if mode == "offline":
         raise VigilError("offline mode reads a fake: repository; pass --repo fake:fx03 or choose --mode live")
-    # live is wired at a later milestone; refusing is better than pretending.
-    raise VigilError("live mode is not wired yet; use --mode offline or --mode replay")
+    if mode == "live":
+        # The live forge is not built: this project talks to GitHub through a forged protocol, and
+        # the real client is out of scope. The statement used to say "not wired yet", which was true
+        # when it was written and became misleading once the live MODEL path worked -- a reader could
+        # reasonably conclude that `--mode live` did nothing at all. The model leg IS live; only the
+        # forge is a fixture.
+        raise VigilError(
+            "no live forge: this build reviews fixtures (--repo fake:fxNN). "
+            "The MODEL path is live: --mode live consults the real endpoint when a fixture is given."
+        )
+    raise VigilError(f"unknown mode {mode!r}; use offline, replay or live")
+
+
+#: How often the kill files are checked. 200 ms is the contract, and it bounds how long a run can
+#: keep going after `touch ~/.vigil/STOP`.
+KILL_POLL_S = 0.2
+
+
+async def _drive_with_watchdog(wired: Any, home: Path) -> dict[str, Any]:
+    """Drive a run while a watchdog watches the kill files.
+
+    The watchdog is a task rather than a thread because the run is already async, and it is cancelled
+    in a `finally` so a finished run never leaves a poller behind.
+    """
+    import asyncio as _asyncio
+
+    from vigil.monitor.channels import ChannelPoller
+
+    cancels = getattr(wired.ctx, "cancels", None) or getattr(wired, "cancels", None)
+    if cancels is None:
+        # Nothing to fire; the run still proceeds. A missing registry is a wiring bug, not a reason
+        # to refuse to review.
+        return await wired.drive()
+
+    poller = ChannelPoller(home=home, cancels=cancels)
+    run_id = str(getattr(wired.ctx, "run_id", ""))
+
+    async def watch() -> None:
+        while True:
+            try:
+                fired = await _asyncio.to_thread(poller.poll, [run_id])
+                if fired:
+                    # Recorded on entering: a kill that left no trace would be a kill nobody can
+                    # audit.
+                    wired.ctx.record(
+                        "kill_requested",
+                        {
+                            "run_id": run_id,
+                            "reason": "kill file",
+                            "channel": "kill_file",
+                            "source": "watchdog",
+                        },
+                    )
+                    return
+            except Exception:  # noqa: BLE001 - the watchdog must never break a run
+                pass
+            await _asyncio.sleep(KILL_POLL_S)
+
+    task = _asyncio.create_task(watch())
+    try:
+        return await wired.drive()
+    finally:
+        task.cancel()
+        from contextlib import suppress as _suppress
+
+        with _suppress(_asyncio.CancelledError):
+            await task
 
 
 def _attach_sandbox(deps: Any, tree: Path | None) -> None:

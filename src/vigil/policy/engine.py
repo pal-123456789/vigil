@@ -224,6 +224,19 @@ def _transactional_review(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
     return spec.name in REVIEW_TOOLS
 
 
+def _arg(args: Any, name: str, default: Any = None) -> Any:
+    """Read one argument from either shape a caller may pass.
+
+    `Dispatcher.dispatch` validates the arguments into a pydantic MODEL before the policy engine sees
+    them, so reading only a dict made two review guards dead code: `payload` was always `{}` and both
+    rules silently allowed everything. Accept both, because the shape is the caller's business and a
+    guard that depends on it is a guard that can be switched off by accident.
+    """
+    if isinstance(args, dict):
+        return args.get(name, default)
+    return getattr(args, name, default)
+
+
 def _review_only_comment(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
     """Row 28: the only review event is COMMENT. Vigil never approves and never requests changes.
 
@@ -232,8 +245,7 @@ def _review_only_comment(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
     """
     if spec.name != "submit_review":
         return False
-    payload = args if isinstance(args, dict) else {}
-    event = str(payload.get("event") or REVIEW_EVENT).upper()
+    event = str(_arg(args, "event", REVIEW_EVENT) or REVIEW_EVENT).upper()
     return event != REVIEW_EVENT
 
 
@@ -251,8 +263,7 @@ def _review_too_large(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
     """
     if spec.name != "stage_review":
         return False
-    payload = args if isinstance(args, dict) else {}
-    comments = payload.get("comments") or []
+    comments = _arg(args, "comments") or []
     cap = min(int(getattr(ctx, "max_comments", 25) or 25), 25)
     return len(comments) > cap
 

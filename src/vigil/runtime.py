@@ -207,6 +207,10 @@ class RunContext:
         self.state = new
         return new
 
+    #: The review comment cap, from configuration. Held here so the policy engine reads typed state
+    #: (I9) instead of reaching for settings at decision time.
+    max_comments: int = 25
+
     # -- state -----------------------------------------------------------------
     def policy_context(self) -> PolicyContext:
         """Built ONLY from typed state (I9): policy never reads prose."""
@@ -238,9 +242,12 @@ class RunContext:
             approvals=None,
             now_ms=int(getattr(self, "_now_ms", 0)),
             plan_tools=plan_tools,
-            # Counted from the run's own counters, so the rule reads typed state (I9) rather
-            # than a forge call at decision time.
-            reviews_on_head=int(dict(self.state.counters).get("reviews_submitted", 0)),
+            # Counted from the run's own counters, so the rule reads typed state (I9) rather than a
+            # forge call at decision time. The key is the TOOL NAME, because that is what the
+            # dispatcher increments -- reading "reviews_submitted" meant this was always 0 and
+            # R-REVIEW-ONCE could never fire, so a run could put two reviews on one head.
+            reviews_on_head=int(dict(self.state.counters).get("stage_review", 0)),
+            max_comments=int(getattr(self, "max_comments", 0) or 25),
         )
 
     def apply_patch(self, phase: Phase, patch: dict[str, Any]) -> RunState:

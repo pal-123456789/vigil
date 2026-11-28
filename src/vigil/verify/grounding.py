@@ -139,9 +139,15 @@ def verify_finding(
 
     side = str(finding.side or "RIGHT")
     if finding.line:
+        line_no = int(finding.line)
+        if line_no < 1:
+            return GroundingVerdict(False, "line_not_in_diff", f"{finding.path}:{line_no} ({side})")
         lines = _changed_text(index, finding.path, side)
-        if lines and int(finding.line) not in lines:
-            return GroundingVerdict(False, "line_not_in_diff", f"{finding.path}:{finding.line} ({side})")
+        # `if lines and ...` skipped the check when the claimed side had NO lines, so an
+        # impossible line number -- even a negative one -- was "proven". No lines on that side
+        # means the claim cannot be proved at all.
+        if not lines or line_no not in lines:
+            return GroundingVerdict(False, "line_not_in_diff", f"{finding.path}:{line_no} ({side})")
     else:
         return GroundingVerdict(False, "no_line", "a model finding must name a line")
 
@@ -194,7 +200,10 @@ def changed_lines_for(pr: Any) -> dict[str, str]:
         lines: list[str] = []
         for hunk in fd.hunks:
             for line in hunk.lines:
-                if line.kind in ("add", "ctx"):
+                # ADDED lines only. This file's own docstring said so and the code did not:
+                # with `ctx` included, an untouched line from another hunk marked a finding on
+                # new code as grounded -- the exact failure this module exists to prevent.
+                if line.kind == "add":
                     lines.append(line.text)
         out[fd.path] = "\n".join(lines)
     return out

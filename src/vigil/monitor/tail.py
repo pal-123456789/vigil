@@ -71,6 +71,9 @@ class TraceTailer:
         self._published: set[tuple[str, int]] = set()
         self._on_run = on_run
         self.stats = TailStats()
+        #: Bound on the dedupe set and how many runs it remembers. See `_prune_published`.
+        self.max_published = 100_000
+        self.max_runs = 32
         #: What the tailer has learned about each run it has read, so `/runs` can list runs this
         #: process did not start. Without it the event stream is live but the run list is empty,
         #: which reads as "nothing is happening" beside a stream full of activity.
@@ -119,8 +122,23 @@ class TraceTailer:
             size = state.path.stat().st_size
         except OSError:
             return 0
-        if size < state.offset:
-            # The file was truncated or replaced (a new run reusing the path). Start over.
+        shrunk = size < state.offset
+        if shrunk or not self._offset_is_line_start(state.path, state.offset):
+            # The file was truncated, replaced, or REWRITTEN IN PLACE -- which is what `TraceWriter`
+            # does when it repairs a torn tail and appends. `size < offset` alone missed that case,
+            # because the repaired file is LARGER: the tailer then read from the middle of an event,
+            # lost it and counted one malformed.
+            #
+            # The test is whether our offset still sits at a LINE BOUNDARY. An ordinary append keeps
+            # it; a rewrite does not. That is precise, unlike comparing the first bytes, which change
+            # whenever an incomplete first line is finally completed.
+            # A SHRUNK file is a new run reusing the path: forget that run's sequences, or its
+            # early events -- which reuse low sequence numbers -- would be suppressed as
+            # duplicates of the previous run's. A file rewritten at the same or greater size is a
+            # torn-tail repair, and there the memory is KEPT, because it is keyed on (run_id, seq)
+            # and a re-read must draw nothing twice.
+            if shrunk:
+                self._forget_for(state.path)
             state.offset = 0
             state.remainder = b""
         if size == state.offset:
@@ -147,6 +165,33 @@ class TraceTailer:
                 published += 1
         self.stats.published += published
         return published
+
+    def _forget_for(self, path: Path) -> None:
+        """Drop dedupe memory for one file's run, read from its first line if it still has one."""
+        try:
+            first = path.read_bytes().split(b"\n", 1)[0]
+            run_id = str(json.loads(first).get("run_id") or "")
+        except Exception:  # noqa: BLE001 - a file we cannot parse has nothing to forget
+            return
+        if not run_id:
+            return
+        self._published = {k for k in self._published if k[0] != run_id}
+
+    @staticmethod
+    def _offset_is_line_start(path: Path, offset: int) -> bool:
+        """True when ``offset`` sits just after a newline -- or at the beginning.
+
+        This is what distinguishes "the file was appended to" from "the file was rewritten": after a
+        repair the byte before our offset is whatever the truncation left, not a newline.
+        """
+        if offset <= 0:
+            return True
+        try:
+            with path.open("rb") as handle:
+                handle.seek(offset - 1)
+                return handle.read(1) == b"\n"
+        except OSError:
+            return True
 
     def _publish_line(self, raw: bytes, state: TailedFile) -> bool:
         """Turn one JSON line into an Event and publish it once."""
@@ -182,6 +227,7 @@ class TraceTailer:
 
         if seq >= 0:
             self._published.add(key)
+            self._prune_published()
         info = self.seen_runs.setdefault(
             run_id, {"run_id": run_id, "phase": "", "status": "running", "seq": -1, "events": 0, "ts": ""}
         )
@@ -204,6 +250,19 @@ class TraceTailer:
             except Exception:  # noqa: BLE001 - a callback must not break the tail
                 pass
         return True
+
+    def _prune_published(self) -> None:
+        """Drop dedupe memory for runs that are no longer interesting.
+
+        A server runs for days, and one `(run_id, seq)` tuple per event forever is a leak. The
+        newest runs are kept -- a viewer can only follow so many -- plus anything the ring still
+        holds, so an event that could be re-read stays suppressed.
+        """
+        if len(self._published) <= self.max_published:
+            return
+        ordered = sorted(set(self.bus.known_runs()) | set(self.seen_runs))
+        alive = set(ordered[-self.max_runs :]) if ordered else set()
+        self._published = {k for k in self._published if k[0] in alive}
 
     def runs(self) -> list[dict[str, Any]]:
         """The runs this tailer has read, newest activity first."""

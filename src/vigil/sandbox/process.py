@@ -116,15 +116,20 @@ class ProcessSandbox:
         cwd = self._bind_path(ws, str(cwd)) if cwd is not None else None
 
         t0 = time.monotonic()
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=str(workdir),
-            env=dict(SANDBOX_ENV),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            stdin=asyncio.subprocess.DEVNULL,
-            start_new_session=True,  # its own process group, so a kill reaches children
-        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                cwd=str(workdir),
+                env=dict(SANDBOX_ENV),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                stdin=asyncio.subprocess.DEVNULL,
+                start_new_session=True,  # its own process group, so a kill reaches children
+            )
+        except FileNotFoundError as exc:
+            # Every other cannot-run path raises SandboxUnavailable, which the dispatcher
+            # catches. A bare FileNotFoundError escapes as an unexpected exception class.
+            raise SandboxUnavailable("program_missing", f"{argv[0]}: {exc}") from exc
         timed_out = False
         killed = False
         try:
@@ -169,6 +174,13 @@ class ProcessSandbox:
                 return str(host)
             if value.startswith(f"{mount}/"):
                 suffix = value[len(mount) + 1 :]
+                # A `..` in a mount-relative path does not survive translation: the container
+                # resolves it inside its own rootfs, while `Path(host) / "../../etc/passwd"`
+                # points outside the workspace. Refuse rather than silently re-point it.
+                if ".." in Path(suffix).parts:
+                    raise SandboxUnavailable(
+                        "path_escape", f"{value!r} escapes the workspace mount {mount!r}"
+                    )
                 return str(Path(host) / suffix)
             # `--junitxml=/w/out.xml` style: rewrite only the value part.
             if f"={mount}" in value:
@@ -205,7 +217,9 @@ class ProcessSandbox:
         # path in disguise; a real host path is used as given.
         if candidate.is_absolute() and not candidate.exists():
             for mount in (TREE_RO, RW, OUT):
-                if text.startswith(mount):
+                # A BOUNDARY check: `startswith` alone made `/windows` a mount path in disguise
+                # (`<tree_ro>/indows`), so a command ran in the wrong directory and reported exit 0.
+                if text == mount or text.startswith(f"{mount}/"):
                     suffix = text[len(mount) :].lstrip("/")
                     base = {TREE_RO: ws.tree_ro, RW: ws.patched or ws.tree_ro, OUT: ws.out}[mount]
                     return Path(base) / suffix if suffix else Path(base)

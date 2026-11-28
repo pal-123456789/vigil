@@ -1,0 +1,2 @@
+Mission Control on http://127.0.0.1:8831  (traces: /home/lenovo/src/vigil/evidence/monitor/traces)
+ERROR:    [Errno 98] error while attempting to bind on address ('127.0.0.1', 8831): [errno 98] address already in use

@@ -22,6 +22,10 @@ ok()   { printf '  \033[32mPASS\033[0m  %s\n' "$*"; PASSES=$((PASSES + 1)); }
 bad()  { printf '  \033[31mFAIL\033[0m  %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
 info() { printf '        %s\n' "$*"; }
 
+# Start from a clean evidence directory. A second judge run left a SEALED trace behind, and the next
+# run refused to overwrite it -- so the review checks failed for a reason that had nothing to do with
+# the agent. Evidence is regenerated, never accumulated.
+rm -rf "$EV"
 mkdir -p "$EV"
 
 # --------------------------------------------------------------------------- #
@@ -156,13 +160,16 @@ proc = subprocess.Popen(
      "--mode", "offline", "--sandbox", "--tree", os.getcwd(), "--trace-dir", str(HOME / "traces")],
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
 )
-time.sleep(8)
+# The sandbox phase runs the project's whole suite and takes most of the run, so the latch must be
+# fired INSIDE it. Firing late let the run finish naturally, which is a broken check rather than a
+# broken kill switch -- and the difference matters, because it failed for the wrong reason once.
+time.sleep(4)
 if proc.poll() is not None:
     print("the run finished before the latch; nothing to stop")
     raise SystemExit(1)
 t0 = time.monotonic()
 (HOME / "STOP").write_text("judge: operator stop", encoding="utf-8")
-while time.monotonic() - t0 < 20 and proc.poll() is None:
+while time.monotonic() - t0 < 45 and proc.poll() is None:
     time.sleep(0.02)
 ms = (time.monotonic() - t0) * 1000
 if proc.poll() is None:

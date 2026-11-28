@@ -1,0 +1,39 @@
+{
+  "expected": 2,
+  "fixtures": [
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx03",
+      "published": 3,
+      "spurious": [
+        "L-MODEL src/app/users.py:17 is_admin raises AttributeError on None o"
+      ]
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx04",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 0,
+      "hits": 0,
+      "missed": [],
+      "name": "fx05",
+      "published": 0,
+      "spurious": []
+    }
+  ],
+  "hits": 2,
+  "precision": 0.75,
+  "published": 4,
+  "recall": 1.0,
+  "spurious": 1
+}

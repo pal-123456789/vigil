@@ -1,0 +1,4 @@
+OK  /home/lenovo/src/vigil/evidence/review/run.jsonl
+events  49
+head    f8a029759951c1c4ca19f7eb55380463ae3497edf36e0cf9ec3cb85f8047040a
+sealed  yes

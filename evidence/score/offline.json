@@ -1,0 +1,37 @@
+{
+  "expected": 2,
+  "fixtures": [
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx03",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 1,
+      "hits": 1,
+      "missed": [],
+      "name": "fx04",
+      "published": 1,
+      "spurious": []
+    },
+    {
+      "error": "",
+      "expected": 0,
+      "hits": 0,
+      "missed": [],
+      "name": "fx05",
+      "published": 0,
+      "spurious": []
+    }
+  ],
+  "hits": 2,
+  "precision": 1.0,
+  "published": 2,
+  "recall": 1.0,
+  "spurious": 0
+}

@@ -1,0 +1,1 @@
+no-intent=403 cross-origin=403 with-intent=200

@@ -1,0 +1,32 @@
+==============================================================================
+SHOT 5 - the grounding gate
+==============================================================================
+  quoting a real added line at RIGHT line 7:
+    'return connect().query("SELECT * FROM users WHERE id = ?", (user_id,))'
+
+  a quote that IS in the diff    -> KEPT    
+  an INVENTED quote              -> REJECTED (quote_not_found)
+  a line not in the diff         -> REJECTED (line_not_in_diff)
+  a file not in the diff         -> REJECTED (outside_diff)
+  no quote at all                -> REJECTED (no_evidence)
+
+==============================================================================
+SHOT 7 - the audit trail
+==============================================================================
+  pristine trace:
+    OK  /tmp/vigil-demo-yx851oc8/run.jsonl
+    events  49
+    head    f8a029759951c1c4ca19f7eb55380463ae3497edf36e0cf9ec3cb85f8047040a
+    sealed  yes
+
+  changing event 1 (run_start): phase 'INIT' -> 'TAMPERED'
+
+  tampered trace:
+    BROKEN  /tmp/vigil-demo-yx851oc8/tampered.jsonl
+    events  0
+    head    847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db
+    sealed  no
+    first bad seq 0
+    reason        line 0: hash mismatch (content was altered)
+  exit code: 1  (non-zero means the break was caught)
+

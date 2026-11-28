@@ -47,6 +47,11 @@ class WiredRun:
     policy: PolicyEngine
     trace_path: Path
 
+    #: The registry that owns this run's token, so a kill-file watchdog can fire it. Without this
+    #: the registry was unreachable from outside `build_run`, the watchdog found nothing to fire,
+    #: and the `~/.vigil/STOP` channel did not work during a run while looking wired up.
+    cancels: CancelRegistry | None = None
+
     async def drive(self) -> Any:
         return await self.orchestrator.drive()
 
@@ -221,6 +226,7 @@ def build_run(
     ctx._dispatcher = dispatcher
     orch = Orchestrator(ctx=ctx, phases=default_phases(), dispatcher=dispatcher)
     return WiredRun(
+        cancels=cancels,
         run_id=rid,
         ctx=ctx,
         orchestrator=orch,

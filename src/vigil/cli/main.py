@@ -150,13 +150,18 @@ async def _drive_with_watchdog(wired: Any, home: Path) -> dict[str, Any]:
     """
     import asyncio as _asyncio
 
+    from vigil.errors import InvariantViolation
     from vigil.monitor.channels import ChannelPoller
 
-    cancels = getattr(wired.ctx, "cancels", None) or getattr(wired, "cancels", None)
+    # `wired.cancels` is the CANCEL registry. The first version of this looked for an attribute that
+    # did not exist and returned early when it found nothing -- so the watchdog never polled and the
+    # kill-file channel was dead during every run, while appearing to be wired up. A missing registry
+    # is now impossible to miss.
+    cancels = getattr(wired, "cancels", None)
     if cancels is None:
-        # Nothing to fire; the run still proceeds. A missing registry is a wiring bug, not a reason
-        # to refuse to review.
-        return await wired.drive()
+        raise InvariantViolation(
+            "kill_file", "the run exposes no cancel registry, so a kill file could never stop it"
+        )
 
     poller = ChannelPoller(home=home, cancels=cancels)
     run_id = str(getattr(wired.ctx, "run_id", ""))

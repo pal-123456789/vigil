@@ -1,0 +1,12 @@
+score 2 of 2 expected defects
+  recall    100.0%  (2/2 found)
+  precision  75.0%  (3/4 published were real)
+
+  fx03       1/1 found, 1 spurious, 1 duplicate  [imperfect]
+      note: one real defect: SQL built by string concatenation
+      SPURIOUS: L-MODEL src/app/users.py:17 is_admin raises AttributeError on None o
+      also found (same defect, another tool): L-MODEL src/app/users.py:12 SQL injection via string concatenation o
+  fx04       1/1 found, 0 spurious  [exact]
+      note: one real defect: a hardcoded live-format API key
+  fx05       0/0 found, 0 spurious  [exact]
+      note: CONTROL: a clean change with no defects. Any finding here is a false positive

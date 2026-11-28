@@ -1,0 +1,14 @@
+findings    3  (1 critical, 1 high, 1 low)
+  high     src/app/users.py:12  SQL built by string concatenation
+  critical src/app/users.py:12  SQL injection via string concatenation of user input
+  low      src/app/users.py:17  is_admin raises AttributeError on None or non-dict user
+review      rev_1 (SUBMITTED)
+degraded    verify
+  the tests were NOT run in a sandbox; the review says so
+status      done
+run         r_86d12953dd4174b8
+events      49
+chain       ok
+sealed      yes
+trace       /home/lenovo/src/vigil/evidence/review/run.jsonl
+reasons     verify

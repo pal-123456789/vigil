@@ -140,6 +140,28 @@ One policy decision is worth knowing: a review that FAILS still marks the head a
 dependency is not hammered every interval — the failure stays visible as an event and in `stats()`. A new
 push is still reviewed.
 
+## 💥 What happens when something breaks
+
+The model provider is a network dependency, so it fails. Four behaviours are enforced in
+[`reliability/`](src/vigil/reliability) and wired into every model call, not merely available:
+
+| Fault | Behaviour | Verified by |
+|---|---|---|
+| A transient failure (503, 429) | Retried with exponential backoff and deterministic jitter; the `Retry-After` header is a floor the backoff must clear | `tests/reliability/test_retry.py` |
+| The provider is **down** | The circuit breaker opens and later calls fail fast instead of spending the budget; the run degrades to the deterministic analyzers and still posts a review | `tests/reliability/test_chaos.py` |
+| A **permanent** failure (404) | Not retried: another attempt cannot change the answer, and retrying it would bury the cause | `test_a_PERMANENT_failure_is_not_retried` |
+| A **kill** during a backoff | Stops the run immediately, checked before every attempt and before every sleep | `test_a_kill_during_a_retry_is_not_swallowed` |
+| A crash between an effect and its record | `pending` is `must_reconcile`, never retried | `reliability/idem.py` |
+
+The chaos tests inject a fault at the seam the production code already has — a wrapped provider or forge,
+not a monkeypatched socket — and then assert the run **recovered**: the findings are still there, the
+review was still posted, the degradation is recorded, and nothing was pushed. "It did not crash" is not
+the assertion, because an agent that returns an empty review has not recovered.
+
+Backoff is deterministic, which is unusual and deliberate: the jitter is derived from `(seed, attempt)`
+rather than a global RNG, so two runs produce identical delays and a replayed run stays reproducible.
+`[0.193563, 0.457811, 0.883315, 1.892464]` in one process and in the next.
+
 ## 🧠 How it works
 
 Vigil is a **linear pipeline with exits**. Nine phases, at most nine transitions, and any phase may
@@ -302,7 +324,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->97<!--/V:modules--> modules · <!--V:src_lines-->20,121<!--/V:src_lines--> lines · <!--V:tests-->642<!--/V:tests--> tests · <!--V:test_lines-->9,339<!--/V:test_lines--> test lines**
+**<!--V:modules-->98<!--/V:modules--> modules · <!--V:src_lines-->20,397<!--/V:src_lines--> lines · <!--V:tests-->665<!--/V:tests--> tests · <!--V:test_lines-->9,708<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -387,7 +409,7 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->97<!--/V:modules--> modules, <!--V:src_lines-->20,121<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->98<!--/V:modules--> modules, <!--V:src_lines-->20,397<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -399,7 +421,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->642<!--/V:tests--> tests, <!--V:test_lines-->9,339<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->665<!--/V:tests--> tests, <!--V:test_lines-->9,708<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

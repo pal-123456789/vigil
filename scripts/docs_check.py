@@ -84,6 +84,9 @@ REQUIRED_CAPABILITIES: tuple[tuple[str, str], ...] = (
     ("Wilson", "EVAL.md"),
     ("commit status", "README.md"),
     ("commit status", "SAFETY.md"),
+    ("circuit breaker", "README.md"),
+    ("chaos", "README.md"),
+    ("idempotency", "README.md"),
 )
 
 

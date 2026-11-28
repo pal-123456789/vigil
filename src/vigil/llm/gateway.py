@@ -130,6 +130,8 @@ class LLMGateway:
         routes: RouteTable | None = None,
         budget: "Budget | None" = None,
         cassette: Any = None,
+        retry_policy: Any = None,
+        breaker: Any = None,
     ) -> None:
         self.provider = provider
         self.caps = caps or getattr(provider, "caps", None) or ProviderCaps(name="unknown")
@@ -139,6 +141,21 @@ class LLMGateway:
         self.calls = 0
         #: Per-purpose counters, for the run summary and for understanding a degraded run.
         self.by_purpose: dict[str, int] = {}
+        #: Retry policy for provider calls. Exposed so a caller (or a test) can tighten or loosen it
+        #: without reaching into the loop, and so a replay run can set `attempts=1` to prove the
+        #: recorded answer needed no retry.
+        from vigil.reliability.retry import RetryPolicy
+
+        self.retry_policy: RetryPolicy = retry_policy or RetryPolicy()
+        #: The circuit breaker for the provider. One per gateway, because one gateway is one
+        #: dependency: a breaker shared across gateways would open on one provider's failures and
+        #: refuse calls to another.
+        from vigil.reliability.breaker import CircuitBreaker
+
+        self.breaker: CircuitBreaker = breaker or CircuitBreaker()
+        #: Every retry attempt, in order. The trace reads this to show a retry as a retry rather than
+        #: as one slow call, which is the difference between a diagnosable run and a mysterious one.
+        self.retry_events: list[dict[str, Any]] = []
 
     # -- budget ----------------------------------------------------------------
     def estimate(self, purpose: Purpose, max_tokens: int | None = None) -> Any:
@@ -187,7 +204,7 @@ class LLMGateway:
                 check = getattr(cancel, "check", None)
                 if callable(check):
                     check()
-            resp = await self._provider_call(model, req, max_tokens, cancel)
+            resp = await self._provider_call_with_reliability(model, req, max_tokens, cancel)
         except BaseException:
             self._release(reservation)
             raise
@@ -233,6 +250,57 @@ class LLMGateway:
         self._settle(reservation, resp)
         self._record(req, route, resp, phase, max_tokens, t0, status="ok")
         return resp
+
+    async def _provider_call_with_reliability(
+        self, model: str, req: LLMRequest, max_tokens: int, cancel: Any
+    ) -> LLMResponse:
+        """One provider call, wrapped in the retry loop and behind the circuit breaker.
+
+        This is the wiring that makes `reliability/` load-bearing rather than a well-tested library
+        nobody calls. Both pieces existed and neither was used, which is the same failure as a method
+        nothing invokes: it passes its tests and protects nothing.
+
+        The breaker is consulted BEFORE the attempt, because its job is to stop a dead dependency
+        consuming the run's budget on calls that cannot succeed. The retry loop then handles the failures
+        the breaker has not yet counted enough of. `now` for the breaker comes from a monotonic clock
+        read here, since the breaker itself is pure and takes the time as an argument.
+        """
+        import time as _time
+
+        from vigil.errors import TransientError
+        from vigil.reliability.retry import with_retry
+
+        now = _time.monotonic()
+        if not self.breaker.allow(now):
+            # Open. Fail fast rather than spend the budget proving the dependency is still down. The
+            # error is Transient so the caller can degrade, and the reason names the breaker so a
+            # reader is not left guessing why a call was skipped.
+            raise TransientError(
+                "llm",
+                503,
+                f"circuit breaker is {self.breaker.state(now).value}: the provider has failed "
+                f"{self.breaker.failure_threshold} times consecutively, so this call was not attempted",
+            )
+
+        def on_attempt(attempt: int, error: BaseException | None, delay: float) -> None:
+            """Record every attempt, so the trace shows a retry rather than a slow call."""
+            if error is None:
+                self.breaker.record_success(_time.monotonic())
+                return
+            self.breaker.record_failure(_time.monotonic())
+            try:
+                self.retry_events.append(
+                    {"attempt": attempt, "error": type(error).__name__, "delay_s": delay}
+                )
+            except AttributeError:  # pragma: no cover - a gateway built without the list
+                pass
+
+        return await with_retry(
+            lambda: self._provider_call(model, req, max_tokens, cancel),
+            policy=self.retry_policy,
+            cancel=cancel,
+            on_attempt=on_attempt,
+        )
 
     async def _provider_call(self, model: str, req: LLMRequest, max_tokens: int, cancel: Any) -> LLMResponse:
         """One attempt, through the cassette when there is one."""

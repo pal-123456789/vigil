@@ -219,9 +219,12 @@ graph LR
 | Reorder lines | Chain break at the first moved line |
 | Append after the seal | Refused — the writer is sealed |
 | Crash mid-write | The torn line is cut on reopen; `trace_repaired` records it |
-| Forge the whole file | The seal's signature does not verify against the head |
+| Rewrite an event **and re-chain every later hash**, keeping the old seal | The seal declares a head the chain no longer has: `…was rewritten and re-chained`. Needs no key (NEARMISS #15) |
+| Re-chain **and** re-seal an *unsigned* trace | **Not detectable.** The chain has no secret; an unsigned seal proves integrity since sealing, never who sealed it |
+| Re-chain and re-seal a *signed* trace | Fails without the private key; checked with `vigil audit verify TRACE --pubkey KEY --require-signature` |
+| Seal made by a different key | `wrong_key`, naming both fingerprints |
 
-Each of these has a test. Verified behaviour, quoted from a run:
+Each of these has a test (`tests/trace/test_signature_verification.py`). Verified behaviour, quoted from a run:
 
 ```text
 edit line 1     → ok=False  first_bad_seq=1  "line 1: hash mismatch (content was altered)"

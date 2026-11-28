@@ -272,6 +272,8 @@ def verify_file(path: Path, *, pubkey: bytes | None = None) -> dict[str, Any]:
     }
     prev = GENESIS
     n = 0
+    pre_seal_head = GENESIS  # the chain head immediately BEFORE the seal line; set when a seal is seen
+    seal_seq: Any = None
     try:
         raw_bytes = Path(path).read_bytes()
     except OSError as exc:
@@ -296,9 +298,11 @@ def verify_file(path: Path, *, pubkey: bytes | None = None) -> dict[str, Any]:
             result["first_bad_seq"] = obj.get("seq", i)
             result["reason"] = f"line {i}: hash mismatch (content was altered)"
             return result
+        head_before_this_line = prev
         prev = obj["hash"]
         n += 1
         if obj.get("kind") == "seal":
+            pre_seal_head = head_before_this_line
             if result["sealed"]:
                 # A second seal means the file was appended to after being sealed.
                 result["first_bad_seq"] = obj.get("seq", i)
@@ -336,6 +340,22 @@ def verify_file(path: Path, *, pubkey: bytes | None = None) -> dict[str, Any]:
                 reason=f"seal declares {declared} events but {n - 1} were found before it",
             )
             return result
+        # (b2) the seal must name the head the chain ACTUALLY had before it. Without this a forger can
+        # alter an early event, recompute every later hash (the chain is only self-consistent, it has no
+        # secret), keep the original seal's head_hash/sig fields, and still pass: the signature is over
+        # the OLD head, which the seal itself still declares. Binding the declaration to the recomputed
+        # chain closes that. It applies to unsigned seals too (a mismatch there is a malformed seal).
+        declared_head = seal.get("head_hash")
+        if declared_head != pre_seal_head:
+            result.update(
+                ok=False,
+                first_bad_seq=seal_seq,
+                reason=(
+                    f"seal declares head {str(declared_head)[:12]}… but the chain head before the seal "
+                    f"is {pre_seal_head[:12]}… (the trace was rewritten and re-chained)"
+                ),
+            )
+            return result
         # (c) the signature, when the trace was sealed with a key
         result["signature_checked"] = False
         if str(seal.get("key_kind", "none")) != "none" and seal.get("sig"):
@@ -345,8 +365,23 @@ def verify_file(path: Path, *, pubkey: bytes | None = None) -> dict[str, Any]:
                 result["signature_status"] = "not_checked_no_pubkey"
             else:
                 try:
-                    from vigil.security.seal import verify_seal
+                    from vigil.security.seal import fingerprint_of, verify_seal
 
+                    sealed_fp = str(seal.get("pubkey_fp", ""))
+                    supplied_fp = fingerprint_of(pubkey)
+                    if sealed_fp and sealed_fp != supplied_fp:
+                        # Say WHY it fails: a different key signed this, not a corrupted signature.
+                        result.update(
+                            ok=False,
+                            first_bad_seq=seal_seq,
+                            reason=(
+                                f"wrong_key: the seal was made by key {sealed_fp}, "
+                                f"the public key supplied is {supplied_fp}"
+                            ),
+                        )
+                        result["signature_status"] = "wrong_key"
+                        result["signature_checked"] = True
+                        return result
                     verdict = verify_seal(str(seal.get("head_hash", "")), str(seal.get("sig", "")), pubkey)
                     result["signature_checked"] = True
                     if not bool(getattr(verdict, "ok", False)):
@@ -359,7 +394,15 @@ def verify_file(path: Path, *, pubkey: bytes | None = None) -> dict[str, Any]:
                         return result
                     result["signature_status"] = "valid"
                 except Exception as exc:  # noqa: BLE001 - a broken key is a verdict, not a crash
+                    # The caller ASKED for a signature check; failing to perform it is a failure, never
+                    # a pass. (Fail closed: ok stays True only when the signature was actually verified.)
+                    result.update(
+                        ok=False,
+                        first_bad_seq=seal_seq,
+                        reason=f"signature_error: could not check the signature ({type(exc).__name__})",
+                    )
                     result["signature_status"] = f"error:{type(exc).__name__}"
+                    return result
         else:
             # An unsigned seal proves integrity since sealing and NOT authorship. Say so in the result
             # rather than leaving a caller to infer it.

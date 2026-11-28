@@ -321,27 +321,104 @@ def _print_summary(summary: dict[str, Any]) -> None:
 # --------------------------------------------------------------------------- #
 # audit verify                                                                 #
 # --------------------------------------------------------------------------- #
+_SIGNATURE_WORDS = {
+    "valid": "valid: the seal was made by the supplied public key",
+    "unsigned": "none: integrity since sealing only; this says nothing about who sealed it",
+    "not_checked_no_pubkey": "not checked: the seal is signed but no public key was supplied (--pubkey)",
+    "invalid": "INVALID: the signature does not verify",
+    "wrong_key": "WRONG KEY: a different key made this seal",
+    "not_evaluated": "not evaluated: the trace failed an earlier check, so the signature is moot",
+}
+
+
 @audit_app.command("verify")
 def audit_verify(
     path: Annotated[Path, typer.Argument(help="the trace .jsonl file")],
     json_out: Annotated[bool, typer.Option("--json")] = False,
+    pubkey: Annotated[
+        str | None,
+        typer.Option(
+            "--pubkey",
+            help="Ed25519 public key to verify the seal with: a file, 64 hex chars, base64 or PEM. "
+            "Default: $VIGIL_VERIFY_PUBKEY, then ~/.config/vigil/verify.pub.",
+        ),
+    ] = None,
+    require_signature: Annotated[
+        bool,
+        typer.Option(
+            "--require-signature",
+            help="Exit 1 unless the seal carries a signature that verified. Without it an unsigned "
+            "or unchecked seal is reported, not failed.",
+        ),
+    ] = False,
 ) -> None:
-    """Recompute the hash chain and report the first line that does not verify."""
+    """Recompute the hash chain, check the seal, and say what that does and does not prove."""
+    from vigil.security.seal import resolve_verify_key
     from vigil.trace.writer import verify_file
 
-    verdict = verify_file(path)
+    try:
+        key, key_source = resolve_verify_key(pubkey)
+    except (ValueError, OSError) as exc:
+        # A key was SUPPLIED and is unreadable: refuse, never fall back to "no key".
+        typer.secho(f"cannot use the public key: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+
+    verdict = verify_file(path, pubkey=key)
+    verdict["pubkey_source"] = key_source
+    ok = bool(verdict.get("ok"))
+    raw_status = verdict.get("signature_status")
+    if raw_status is None:
+        # verify_file returns early on a broken chain/seal, before it looks at the signature. Say that
+        # rather than printing a default that describes a different trace ("unsigned").
+        status = "unsealed" if not verdict.get("sealed") else ("unsigned" if ok else "not_evaluated")
+    else:
+        status = str(raw_status)
+    needs_sig = require_signature and status != "valid"
+    if needs_sig and ok:
+        verdict["reason"] = f"--require-signature: signature status is {status!r}, not 'valid'"
     if json_out:
         typer.echo(json.dumps(verdict, indent=2, sort_keys=True))
     else:
-        ok = verdict.get("ok")
-        typer.secho(f"{'OK' if ok else 'BROKEN'}  {path}", fg=typer.colors.GREEN if ok else typer.colors.RED)
-        typer.echo(f"events  {verdict.get('n', 0)}")
-        typer.echo(f"head    {verdict.get('head_hash', '')}")
-        typer.echo(f"sealed  {'yes' if verdict.get('sealed') else 'no'}")
-        if not ok:
+        good = ok and not needs_sig
+        typer.secho(
+            f"{'OK' if good else 'BROKEN'}  {path}", fg=typer.colors.GREEN if good else typer.colors.RED
+        )
+        typer.echo(f"events     {verdict.get('n', 0)}")
+        typer.echo(f"head       {verdict.get('head_hash', '')}")
+        typer.echo(f"sealed     {'yes' if verdict.get('sealed') else 'no'}")
+        if verdict.get("sealed"):
+            typer.echo(f"signature  {_SIGNATURE_WORDS.get(status, status)}")
+            typer.echo(f"key        {key_source}")
+        if not good:
             typer.echo(f"first bad seq {verdict.get('first_bad_seq')}")
             typer.echo(f"reason        {verdict.get('reason')}")
-    raise typer.Exit(code=0 if verdict.get("ok") else 1)
+    raise typer.Exit(code=0 if (ok and not needs_sig) else 1)
+
+
+@audit_app.command("pubkey")
+def audit_pubkey() -> None:
+    """Print the public half of the operator signing key, for a third party to verify traces with.
+
+    Publish this value (README, a release note, your profile). It is not secret. Anyone holding it
+    and a trace file can run ``vigil audit verify TRACE --pubkey <value> --require-signature``.
+    """
+    from vigil.security.seal import KeychainSigner, fingerprint_of
+
+    try:
+        signer = KeychainSigner.load()
+    except PermissionError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    if signer is None:
+        typer.secho(
+            "no operator key (~/.config/vigil/operator.key or $VIGIL_OPERATOR_KEY): nothing to publish",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    raw = signer.public_raw()
+    typer.echo(f"public key   {raw.hex()}")
+    typer.echo(f"fingerprint  {fingerprint_of(raw)}")
 
 
 # --------------------------------------------------------------------------- #

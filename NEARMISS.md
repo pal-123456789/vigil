@@ -377,3 +377,49 @@ the one a caller acts on. When a value is derived from a limit, moving where the
 to move the derivation with it — this is the third time in this project that a cap's *reporting*
 lagged its *enforcement*, and each time the code looked right in isolation.
 
+---
+
+## 15. The seal signed a head the verifier never compared with the chain
+
+**What happened.** A second reviewer asked one question: "does `vigil audit verify` ever check the
+signature?" It did not, and following that thread exposed a worse hole behind it. The verifier checked
+the seal's signature against the seal's *own declared* `head_hash`, and never compared that declaration
+with the head the chain actually had. So this forgery passed:
+
+```text
+1. take a genuinely signed trace
+2. change one early event
+3. recompute every hash after it        (the chain has no secret, so anyone can do this)
+4. leave the seal's head_hash and sig fields exactly as they were
+→ the chain is internally consistent, the event count matches, and the signature verifies:
+  it is a real signature, over the OLD head, which the seal still declares.
+```
+
+SAFETY.md said the opposite ("Forge the whole file: the seal's signature does not verify against the
+head"). That sentence was written against a test that rewrote the file *without* re-chaining, which
+the existing hash check catches anyway, so the claim was never exercised against the attack that
+mattered. The CLI made it worse: it passed no public key, so even a signed trace could only ever
+report `not_checked_no_pubkey`, and nothing could tell a right key from a wrong one.
+
+**The fix is three small checks, and the test that proves it.** The seal must declare the head the
+chain actually had before it (needs no key, so it also covers unsigned seals); a supplied key must
+match the seal's `pubkey_fp` (a different key is reported as `wrong_key`, not as a corrupted
+signature); and a check that crashes now fails closed instead of leaving `ok: true`. The regression
+test builds the forgery above and asserts it is rejected. Run against the pre-fix verifier, five of the
+new tests fail, including that one. A test that has never been seen to fail has not been shown to test
+anything.
+
+**One more near-miss inside the fix.** The first version of the CLI printed `signature: none —
+integrity only` for the forged trace, because the verifier returns before it looks at the signature
+and the CLI filled in a default that described a different trace. The result of an unchecked field is
+"not evaluated", never a default that happens to read plausibly.
+
+**What is still true, said plainly.** The chain has no secret, so an unsigned trace can be rewritten
+and re-sealed end to end by anyone, and nothing can detect it. Only a *signed* trace checked against a
+public key you obtained separately resists that. The shipped trace is unsigned (`key_kind: "none"`);
+its seal proves integrity since sealing, never who sealed it.
+
+**The lesson.** A claim that is true for the test you wrote is not a claim about the attack. Write
+the attack first, make sure it passes on the broken code, and only then write the fix. And when a
+verifier records a field, ask what binds that field to the thing it describes: a signature over a value
+the signer also controls proves nothing about the data.

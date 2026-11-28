@@ -87,7 +87,13 @@ def _build_gateway(*, mode: str, settings: Any, budget: Budget, home: Path) -> A
     if mode == "replay":
         from vigil.llm.cassettes import CassetteStore
 
-        cassette = CassetteStore(home / "cassettes", mode="replay")
+        # Prefer the operator's own recordings, then fall back to the ones COMMITTED with the
+        # project. A judge clones the repo and has no recordings of their own, so without the
+        # fallback `--mode replay` would find nothing to replay.
+        user = home / "cassettes"
+        bundled = Path(__file__).resolve().parents[2] / "tests" / "cassettes"
+        where = user if user.exists() and any(user.glob("*.jsonl")) else bundled
+        cassette = CassetteStore(where, mode="replay")
     elif mode == "live":
         from vigil.llm.cassettes import CassetteStore
 

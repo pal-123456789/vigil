@@ -26,6 +26,77 @@ if TYPE_CHECKING:
 #: reliably is worse than a plain instruction.
 ANALYZE_SCHEMA_ID = "analyze.v1"
 
+
+#: The categories `Finding` accepts. Read from the model rather than written twice, so a new literal
+#: cannot leave this behind.
+try:
+    from typing import get_args as _get_args
+
+    ALLOWED_CATEGORIES: tuple[str, ...] = tuple(
+        str(a) for a in _get_args(Finding.model_fields["category"].annotation)
+    )
+except Exception:  # noqa: BLE001 - a missing Literal must not break the phase
+    ALLOWED_CATEGORIES = ()
+
+
+#: Substrings that steer an off-list category to the nearest allowed one. A model writes natural
+#: labels ("security/sql-injection", "robustness/null-handling"); refusing the whole finding over a
+#: category string loses a true positive to a vocabulary mismatch, which is the wrong trade.
+CATEGORY_HINTS: tuple[tuple[str, str], ...] = (
+    ("inject", "injection"),
+    ("sql", "injection"),
+    ("xss", "injection"),
+    ("secret", "secret"),
+    ("credential", "secret"),
+    ("token", "secret"),
+    ("sql-injection", "injection"),
+    ("supply", "supply_chain"),
+    ("depend", "dependency"),
+    ("migrat", "migration"),
+    ("schema", "migration"),
+    ("perf", "performance"),
+    ("memory", "performance"),
+    ("test", "tests"),
+    ("style", "style"),
+    ("lint", "style"),
+    ("format", "style"),
+    ("maintain", "maintainability"),
+    ("readab", "maintainability"),
+    ("robust", "correctness"),
+    ("null", "correctness"),
+    ("error", "correctness"),
+    ("bug", "correctness"),
+    ("correct", "correctness"),
+    ("secur", "security"),
+    ("vulnerab", "security"),
+    ("risk", "risk"),
+)
+
+
+def _category(value: Any) -> str:
+    """Map the model's category onto the closed set the model accepts.
+
+    An off-list value is mapped, never discarded: the finding's substance is what matters, and a
+    reviewer does not care that the label was "security/sql-injection" instead of "injection".
+    """
+    text = str(value or "").strip().lower().replace(" ", "_")
+    if not text:
+        return "correctness"
+    if not ALLOWED_CATEGORIES or text in ALLOWED_CATEGORIES:
+        return text
+    # A path-like label ("security/sql-injection") is judged on its parts, most specific last.
+    for part in reversed([p for p in text.replace("-", "/").split("/") if p]):
+        if part in ALLOWED_CATEGORIES:
+            return part
+        for needle, mapped in CATEGORY_HINTS:
+            if needle in part and mapped in ALLOWED_CATEGORIES:
+                return mapped
+    for needle, mapped in CATEGORY_HINTS:
+        if needle in text and mapped in ALLOWED_CATEGORIES:
+            return mapped
+    return "correctness"
+
+
 #: How many model findings are accepted. Beyond this the review is a wall.
 MAX_MODEL_FINDINGS = 12
 
@@ -46,11 +117,18 @@ class AnalyzePhase(BasePhase):
         findings.extend(deterministic)
 
         # ---- 2. the model, if there is one ----------------------------------
-        model_findings, model_note = await self._ask_model(ctx)
+        model_findings, model_note, model_dropped = await self._ask_model(ctx)
         if model_note:
             degraded.append("llm")
             ctx.record("degraded", {"capability": "llm", "why": model_note})
             ctx.degraded("llm")
+
+        # A model item we could not even parse is reported, not swallowed.
+        for why, detail in model_dropped:
+            ctx.record(
+                "finding_rejected",
+                {"reason": why, "category": "model", "path": "", "line": 0, "title": detail[:120]},
+            )
 
         # ---- 3. the grounding gate ------------------------------------------
         if model_findings:
@@ -74,12 +152,22 @@ class AnalyzePhase(BasePhase):
                 )
             findings.extend(report.kept)
             stats["model"] = {
-                "proposed": report.total,
+                # `proposed` counts EVERYTHING the model sent, including the items that could not
+                # be parsed. A rate computed from the survivors is not a rate.
+                "proposed": report.total + len(model_dropped),
                 "grounded": len(report.kept),
-                "rejected": len(report.rejected),
+                "rejected": len(report.rejected) + len(model_dropped),
+                "unparseable": len(model_dropped),
             }
             if report.rejected and not report.kept:
                 ctx.reasons("model_findings_ungrounded")
+        elif model_dropped:
+            stats["model"] = {
+                "proposed": len(model_dropped),
+                "grounded": 0,
+                "rejected": len(model_dropped),
+                "unparseable": len(model_dropped),
+            }
         elif model_note:
             stats["model"] = {"proposed": 0, "grounded": 0, "rejected": 0}
 
@@ -126,14 +214,20 @@ class AnalyzePhase(BasePhase):
             )
         return out
 
-    async def _ask_model(self, ctx: "RunContext") -> tuple[list[Finding], str]:
-        """Ask the model, and return the findings plus a note when it could not be asked."""
+    async def _ask_model(self, ctx: "RunContext") -> tuple[list[Finding], str, list[tuple[str, str]]]:
+        """Ask the model.
+
+        Returns the findings, a note when it could not be asked, and the items that could not be
+        turned into a Finding at all. That third value exists because a malformed item used to be
+        dropped silently: the model answered three times and the run reported one, which makes the
+        grounding rate a flattering number rather than a true one.
+        """
         gateway = getattr(ctx.deps, "llm", None)
         if gateway is None:
-            return [], "no provider bound"
+            return [], "no provider bound", []
         pr = ctx.state.pr
         if pr is None:
-            return [], "nothing gathered to analyse"
+            return [], "nothing gathered to analyse", []
 
         from vigil.llm.types import LLMRequest, Message
 
@@ -148,19 +242,20 @@ class AnalyzePhase(BasePhase):
         except Exception as exc:  # noqa: BLE001 - an unavailable model is a degradation
             # Name the error AND its message: "AttributeError" alone sent me hunting through three
             # layers, and the message would have pointed straight at it.
-            return [], f"{type(exc).__name__}: {str(exc)[:120]}"
+            return [], f"{type(exc).__name__}: {str(exc)[:120]}", []
 
         # The offline provider answers deterministically and reports itself as such. Treating its
         # empty answer as "the model found nothing" would be a lie, so it is a degradation instead.
         if str(getattr(response, "provider", "")) == "offline":
-            return [], "offline provider: no model consulted"
+            return [], "offline provider: no model consulted", []
 
         try:
             payload = gateway.parse_json(response, context="analyze")
         except Exception as exc:  # noqa: BLE001 - unparseable output is a degradation
-            return [], f"unparseable:{type(exc).__name__}"
+            return [], f"unparseable:{type(exc).__name__}", []
 
-        return self._to_findings(payload, ctx), ""
+        findings, dropped = self._to_findings(payload, ctx)
+        return findings, "", dropped
 
     def _prompt(self, ctx: "RunContext") -> str:
         """The analyze prompt.
@@ -193,23 +288,36 @@ class AnalyzePhase(BasePhase):
                     lines.append(f"{marker}{number or 0}: {line.text}")
         lines.append("</untrusted>")
         lines.append("")
+        allowed = ", ".join(ALLOWED_CATEGORIES) or "correctness, security, maintainability"
         lines.append(
             'Answer with JSON only: {"findings":[{"path":str,"line":int,"severity":"critical|high|'
             'medium|low","category":str,"title":str,"rationale":str,"evidence_quote":str,'
             '"confidence":float}]}'
         )
+        lines.append("")
+        # Naming the closed set means a good finding is not lost to a vocabulary mismatch. The
+        # mapping in `_category` is the belt to this brace.
+        lines.append(f'"category" MUST be exactly one of: {allowed}')
         return "\n".join(lines)
 
-    def _to_findings(self, payload: dict[str, Any], ctx: "RunContext") -> list[Finding]:
-        """Turn the model's JSON into Finding models, dropping anything malformed."""
+    def _to_findings(
+        self, payload: dict[str, Any], ctx: "RunContext"
+    ) -> tuple[list[Finding], list[tuple[str, str]]]:
+        """Turn the model's JSON into Finding models.
+
+        Returns the findings AND the items that could not be converted, with a reason. Dropping them
+        silently would make "3 proposed, 3 grounded" out of "3 proposed, 1 understood".
+        """
         from vigil.util.ids import finding_id, fingerprint
 
         out: list[Finding] = []
+        dropped: list[tuple[str, str]] = []
         for item in list(payload.get("findings") or [])[:MAX_MODEL_FINDINGS]:
             if not isinstance(item, dict):
+                dropped.append(("not_an_object", str(item)[:80]))
                 continue
             try:
-                category = str(item.get("category") or "quality")
+                category = _category(item.get("category"))
                 path = str(item.get("path") or "")
                 line = int(item.get("line") or 0)
                 title = str(item.get("title") or "")[:200]
@@ -242,9 +350,10 @@ class AnalyzePhase(BasePhase):
                         critique="n/a",
                     )
                 )
-            except Exception:  # noqa: BLE001 - one bad item must not lose the others
+            except Exception as exc:  # noqa: BLE001 - one bad item must not lose the others
+                dropped.append(("unconvertible", f"{type(exc).__name__}: {str(exc)[:80]}"))
                 continue
-        return out
+        return out, dropped
 
     @staticmethod
     def _severity(value: Any) -> str:

@@ -78,6 +78,13 @@ def base_url(explicit: str | None = None) -> str:
     ).rstrip("/")
 
 
+def _field(obj: Any, name: str) -> Any:
+    """Read a field from an object or a mapping, so both shapes work."""
+    if isinstance(obj, dict):
+        return obj.get(name)
+    return getattr(obj, name, None)
+
+
 class OpenAICompatProvider:
     """A chat-completions client, with provider quirks handled in one place."""
 
@@ -113,7 +120,7 @@ class OpenAICompatProvider:
         }
 
     async def complete(self, req: Any, *, cancel: Any = None) -> LLMResponse:
-        """One call. ``req`` is the provider-shaped mapping the gateway builds."""
+        """One call. ``req`` is the :class:`LLMRequest` the gateway builds."""
         body = self._body(req)
         t0 = time.monotonic_ns()
         client = self._client
@@ -129,19 +136,32 @@ class OpenAICompatProvider:
         self._raise_for_status(resp)
         return self._parse(resp, latency_ms=latency_ms)
 
-    def _body(self, req: Any) -> dict[str, Any]:
-        """The request body. ``reasoning`` is never requested, and never echoed back."""
+    def _body(self, req: Any, *, model: str = "", max_tokens: int | None = None) -> dict[str, Any]:
+        """The request body. ``reasoning`` is never requested, and never echoed back.
+
+        Reads the request by ATTRIBUTE, because the gateway hands over an :class:`LLMRequest` object
+        (`_provider_call(self, model, req: LLMRequest, max_tokens, cancel)`). Subscripting it raised
+        `TypeError: 'LLMRequest' object is not subscriptable`, which is what a client written against
+        an imagined contract does. `_field` also accepts a mapping, so a dict still works.
+        """
+        chosen = model or _field(req, "model") or ""
+        limit = max_tokens or int(_field(req, "max_tokens") or 4_000)
+        messages = _field(req, "messages") or []
         body: dict[str, Any] = {
-            "model": req["model"],
-            "messages": list(req["messages"]),
-            "temperature": req.get("temperature", 0.0),
-            "max_tokens": int(req.get("max_tokens") or 4_000),
+            "model": chosen,
+            "messages": [
+                m if isinstance(m, dict) else {"role": _field(m, "role"), "content": _field(m, "content")}
+                for m in messages
+            ],
+            "temperature": float(_field(req, "temperature") or 0.0),
+            "max_tokens": int(limit),
         }
-        if req.get("schema_id"):
+        schema_id = _field(req, "schema_id")
+        if schema_id:
             body["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
-                    "name": str(req["schema_id"]).replace(".", "_"),
+                    "name": str(schema_id).replace(".", "_"),
                     "strict": True,
                     "schema": {"type": "object"},
                 },

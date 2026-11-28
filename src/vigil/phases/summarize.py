@@ -67,7 +67,11 @@ class SummarizePhase(BasePhase):
             "review_submitted",
             {"review_id": str(handle.review_id), "comments": len(state.findings)},
         )
-        return self.ok()
+        # Reflect it in the state as well. Leaving the handle at PENDING made the run summary report
+        # "review rev_1 (PENDING)" for a review that HAD been submitted -- a summary that
+        # understates what happened is a summary a reader learns not to trust.
+        submitted = handle.model_copy(update={"state": "SUBMITTED"})
+        return self.ok({"review": submitted})
 
     # -- helpers ---------------------------------------------------------------
     async def _head_moved(self, ctx: "RunContext") -> bool:

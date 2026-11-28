@@ -94,6 +94,7 @@ def run(
         if json_out:
             typer.echo(json.dumps(summary, indent=2, sort_keys=True))
         else:
+            _print_outcome(wired.ctx.state)
             _print_summary(summary)
         raise typer.Exit(code=0 if summary["chain_ok"] else 2)
     except VigilError as exc:
@@ -136,6 +137,54 @@ def _attach_sandbox(deps: Any, tree: Path | None) -> None:
         f"sandbox    {type(chosen).__name__} ({why})"
         f"{' - isolated' if isolated else ' - NOT isolated, the review will say so'}"
     )
+
+
+def _print_outcome(state: Any) -> None:
+    """Print what the run found and what it did about it.
+
+    The default summary showed the plumbing -- events, chain, seal -- but not the two things a
+    reader actually wants: the findings, and whether a review was posted. Both are printed here,
+    including when the answer is "none", because "no findings" is a result.
+    """
+    findings = list(getattr(state, "findings", []) or [])
+    by_sev: dict[str, int] = {}
+    for f in findings:
+        by_sev[str(f.severity)] = by_sev.get(str(f.severity), 0) + 1
+    order = ("critical", "high", "medium", "low", "info")
+    ranked = ", ".join(f"{by_sev[s]} {s}" for s in order if s in by_sev)
+
+    typer.secho(f"findings    {len(findings)}" + (f"  ({ranked})" if ranked else ""), bold=bool(findings))
+    for f in findings[:8]:
+        where = f"{f.path}:{f.line}" if f.line else f.path
+        typer.echo(f"  {_sev_tag(str(f.severity))} {where}  {str(f.title)[:66]}")
+    if len(findings) > 8:
+        typer.echo(f"  ... and {len(findings) - 8} more")
+
+    review = getattr(state, "review", None)
+    if review is not None and getattr(review, "review_id", ""):
+        typer.secho(f"review      {review.review_id} ({review.state})", fg=typer.colors.GREEN)
+    else:
+        # A run that reviewed nothing must say so rather than leave the reader to guess.
+        typer.secho("review      none posted", fg=typer.colors.YELLOW)
+
+    caps = list(getattr(state, "degraded_caps", []) or [])
+    if caps:
+        typer.secho(f"degraded    {', '.join(caps)}", fg=typer.colors.YELLOW)
+        if "verify" in caps:
+            typer.echo("  the tests were NOT run in a sandbox; the review says so")
+        if "llm" in caps:
+            typer.echo("  no model was consulted; deterministic analyzers only")
+
+
+def _sev_tag(sev: str) -> str:
+    colours = {
+        "critical": typer.colors.BRIGHT_RED,
+        "high": typer.colors.RED,
+        "medium": typer.colors.YELLOW,
+        "low": typer.colors.CYAN,
+        "info": typer.colors.WHITE,
+    }
+    return typer.style(f"{sev:<8}", fg=colours.get(sev, typer.colors.WHITE))
 
 
 def _print_summary(summary: dict[str, Any]) -> None:

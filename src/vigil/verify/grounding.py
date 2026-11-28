@@ -31,6 +31,16 @@ if TYPE_CHECKING:
 MIN_QUOTE_CHARS = 12
 #: The fraction of a quote's non-space characters that must be findable.
 MIN_COVERAGE = 0.8
+#: Placed between runs of added lines that are not adjacent in the file (a new hunk, or an unchanged
+#: line in between). Added lines used to be joined with a bare newline, so a quote could glue the last
+#: added line of one hunk to the first added line of the next and be "found" as if they were neighbours.
+#: NUL is not whitespace to ``str.split``, so it survives normalisation, and a quote containing it is refused.
+GAP = "\x00"
+#: How far from the cited line(s) a quote may sit. The finding's line is where the comment will be posted;
+#: evidence that lives elsewhere in the file does not justify a comment HERE.
+WINDOW_CONTEXT = 3
+#: A model that claims a 500-line span must not thereby widen the window to the whole file.
+MAX_WINDOW_SPAN = 40
 
 
 @dataclass
@@ -88,15 +98,6 @@ MAX_TOLERANT_QUOTE_CHARS = 400
 MAX_TOLERANT_HAYSTACK_CHARS = 20_000
 
 
-#: How long a whitespace-tolerant comparison may take, in characters of input. The exact and
-#: whitespace-normalised checks run at C speed; only the tolerant fallback costs real time, so that
-#: fallback is bounded by BOTH sides. Measured before this bound: a 400-character quote against a
-#: 500 KB haystack sharing its characters took 17 seconds, inline in a phase, which blocks the event
-#: loop that runs the heartbeat and the kill-switch check. A slow enough verifier is a slow kill switch.
-MAX_TOLERANT_QUOTE_CHARS = 400
-MAX_TOLERANT_HAYSTACK_CHARS = 20_000
-
-
 def quote_appears(quote: str, haystack: str) -> bool:
     """True when the finding's quote can be found in the changed lines.
 
@@ -114,6 +115,10 @@ def quote_appears(quote: str, haystack: str) -> bool:
     one. Requiring the whole string would reject honest findings; requiring nothing would accept
     inventions.
     """
+    if GAP in quote:
+        # The gap marker separates runs of added lines that are NOT adjacent in the file. A quote that
+        # contains it is not a quote of any code, and letting it through would let it "match" a gap.
+        return False
     q = _normalise(quote)
     if len(q) < MIN_QUOTE_CHARS:
         # Too short to be evidence of anything; do not let it vouch for a finding.
@@ -122,9 +127,11 @@ def quote_appears(quote: str, haystack: str) -> bool:
     if not h:
         return False
 
-    # A long quote is not evidence, it is a paste. Bounded because the comparison cost grows with it.
+    # A long quote is not evidence, it is a paste. It used to be TRUNCATED to MAX_QUOTE_CHARS and the
+    # prefix checked, so 2,000 real characters followed by any amount of invention was "grounded". A
+    # quote that cannot be checked in full is refused, which is the safe direction.
     if len(q) > MAX_QUOTE_CHARS:
-        q = q[:MAX_QUOTE_CHARS]
+        return False
 
     # Tier 1 and 2: C-speed substring tests. `find_longest_match` is fast when the quote is CONTAINED,
     # but it builds matching-block lists before it looks, so containment is worth testing first.
@@ -162,8 +169,14 @@ def verify_finding(
     index: "CommentableIndex | None",
     *,
     changed_lines: dict[str, str] | None = None,
+    line_texts: "LineTexts | None" = None,
 ) -> GroundingVerdict:
-    """Check one finding against the diff."""
+    """Check one finding against the diff.
+
+    ``line_texts`` (from :func:`line_texts_for`) turns on the position-aware quote check. It is optional
+    so that a caller holding only ``changed_lines`` keeps the old, weaker behaviour; every production
+    caller passes it.
+    """
     # An analyzer finding is grounded by construction: it was produced BY reading the line, so its
     # line and quote cannot be stale. Only a model-sourced finding needs proving, and pretending
     # otherwise would reject true positives from the analyzers.
@@ -202,6 +215,24 @@ def verify_finding(
         # what this verifier exists to refuse.
         return GroundingVerdict(False, "no_changed_text", "cannot verify the quote")
 
+    if line_texts is not None:
+        # POSITION-AWARE. The checks above prove the cited line exists and that the file was touched;
+        # without this, the quote was searched across EVERY added line of the file, so a finding could
+        # cite line 5, quote text that lives on line 90, and be "grounded" -- a comment posted where the
+        # evidence is not. The quote must be found within a few lines of what the finding points at, on
+        # the side it points at (a LEFT finding is proved from REMOVED text, never from added text).
+        end = getattr(finding, "end_line", None)
+        last = int(end) if end else line_no
+        last = max(line_no, min(last, line_no + MAX_WINDOW_SPAN))
+        window = window_text(line_texts, finding.path, side, line_no, last)
+        if not quote_appears(finding.evidence_quote, window):
+            return GroundingVerdict(
+                False,
+                "quote_not_found",
+                f"quote is not within {WINDOW_CONTEXT} lines of {finding.path}:{line_no} ({side})",
+            )
+        return GroundingVerdict(True)
+
     haystack = changed_lines.get(finding.path, "")
     if not quote_appears(finding.evidence_quote, haystack):
         return GroundingVerdict(False, "quote_not_found", f"quote from {finding.path}:{finding.line}")
@@ -225,12 +256,13 @@ def verify_findings(
     index: "CommentableIndex | None",
     *,
     changed_lines: dict[str, str] | None = None,
+    line_texts: "LineTexts | None" = None,
 ) -> GroundingReport:
     """Split findings into kept and rejected-with-a-reason. Never raises."""
     report = GroundingReport()
     for finding in findings:
         try:
-            verdict = verify_finding(finding, index, changed_lines=changed_lines)
+            verdict = verify_finding(finding, index, changed_lines=changed_lines, line_texts=line_texts)
         except Exception as exc:  # noqa: BLE001 - a verifier bug must not lose the finding
             report.rejected.append((finding, f"verifier_error:{type(exc).__name__}"))
             continue
@@ -253,28 +285,79 @@ def changed_lines_for(pr: Any) -> dict[str, str]:
         if getattr(fd, "is_binary", False) or getattr(fd, "truncated", False):
             continue
         lines: list[str] = []
+        previous: int | None = None
         for hunk in fd.hunks:
             for line in hunk.lines:
                 # ADDED lines only. This file's own docstring said so and the code did not:
                 # with `ctx` included, an untouched line from another hunk marked a finding on
                 # new code as grounded -- the exact failure this module exists to prevent.
                 if line.kind == "add":
+                    # Added lines that are not NEIGHBOURS in the file (a hunk boundary, or an unchanged
+                    # line between them) are separated by GAP, so a quote cannot join them.
+                    if previous is not None and line.new_no is not None and line.new_no != previous + 1:
+                        lines.append(GAP)
+                    previous = line.new_no
                     lines.append(line.text)
         out[fd.path] = "\n".join(lines)
     return out
 
 
+#: path -> side -> line number -> the text of that line, for the lines that can serve as evidence:
+#: ADDED lines on RIGHT (keyed by new line number), REMOVED lines on LEFT (keyed by old line number).
+LineTexts = dict[str, dict[str, dict[int, str]]]
+
+
+def line_texts_for(pr: Any) -> LineTexts:
+    """The evidence lines of each file, addressable by the line number a finding cites."""
+    out: LineTexts = {}
+    for fd in getattr(pr, "files", None) or []:
+        if getattr(fd, "is_binary", False) or getattr(fd, "truncated", False):
+            continue
+        right: dict[int, str] = {}
+        left: dict[int, str] = {}
+        for hunk in fd.hunks:
+            for line in hunk.lines:
+                if line.kind == "add" and line.new_no is not None:
+                    right[int(line.new_no)] = line.text
+                elif line.kind == "del" and line.old_no is not None:
+                    left[int(line.old_no)] = line.text
+        out[fd.path] = {"RIGHT": right, "LEFT": left}
+    return out
+
+
+def window_text(
+    line_texts: LineTexts, path: str, side: str, first: int, last: int, *, context: int = WINDOW_CONTEXT
+) -> str:
+    """The evidence text within ``context`` lines of ``first..last``, with GAP between non-adjacent lines."""
+    rows = (line_texts.get(path) or {}).get(side) or {}
+    picked = sorted(n for n in rows if first - context <= n <= last + context)
+    parts: list[str] = []
+    previous: int | None = None
+    for n in picked:
+        if previous is not None and n != previous + 1:
+            parts.append(GAP)
+        parts.append(rows[n])
+        previous = n
+    return "\n".join(parts)
+
+
 __all__ = [
+    "GAP",
     "MAX_QUOTE_CHARS",
     "MAX_TOLERANT_HAYSTACK_CHARS",
     "MAX_TOLERANT_QUOTE_CHARS",
+    "MAX_WINDOW_SPAN",
     "MIN_COVERAGE",
     "MIN_QUOTE_CHARS",
+    "WINDOW_CONTEXT",
     "GroundingReport",
     "GroundingVerdict",
+    "LineTexts",
     "ablated",
     "changed_lines_for",
+    "line_texts_for",
     "quote_appears",
     "verify_finding",
     "verify_findings",
+    "window_text",
 ]

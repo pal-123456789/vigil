@@ -41,11 +41,13 @@ class ActPhase(BasePhase):
 
         # ---- 1. compose ------------------------------------------------------
         from vigil.review.compose import build_review
-        from vigil.verify.grounding import changed_lines_for, verify_findings
+        from vigil.verify.grounding import changed_lines_for, line_texts_for, verify_findings
 
         index = self._index(ctx)
         # The last gate before posting: nothing ungrounded reaches a human's pull request.
-        report = verify_findings(list(state.findings), index, changed_lines=changed_lines_for(pr))
+        report = verify_findings(
+            list(state.findings), index, changed_lines=changed_lines_for(pr), line_texts=line_texts_for(pr)
+        )
         # NO plan event here. The plan is created once by PLAN and is the only source of a
         # tool's legitimacy (R-PLAN row 8); a phase that emitted its own step would be inventing
         # authority. `build_steps` already maps the `act` objective to `stage_review` under step

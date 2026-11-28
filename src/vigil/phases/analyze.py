@@ -165,11 +165,13 @@ class AnalyzePhase(BasePhase):
                 }
             )
         if model_findings:
-            from vigil.verify.grounding import changed_lines_for, verify_findings
+            from vigil.verify.grounding import changed_lines_for, line_texts_for, verify_findings
 
             index = self._index(ctx)
             changed = changed_lines_for(state.pr)
-            report = verify_findings(model_findings, index, changed_lines=changed)
+            report = verify_findings(
+                model_findings, index, changed_lines=changed, line_texts=line_texts_for(state.pr)
+            )
             for finding, reason in report.rejected:
                 # Recorded, not deleted: "the model produced N, M were grounded" is a fact about the
                 # model, and a rejected finding is evidence of a hallucination worth seeing.

@@ -75,32 +75,71 @@ def _normalise(text: str) -> str:
     return " ".join(text.split()).strip().lower()
 
 
+#: A quote longer than this is not evidence, it is a paste. Bounded because the comparison cost
+#: grows with it and a model can send anything.
+MAX_QUOTE_CHARS = 2_000
+
+#: How long a whitespace-tolerant comparison may take, in characters of input. The exact and
+#: whitespace-normalised checks run at C speed; only the tolerant fallback costs real time, so that
+#: fallback is bounded by BOTH sides. Measured before this bound: a 400-character quote against a
+#: 500 KB haystack sharing its characters took 17 seconds, inline in a phase, which blocks the event
+#: loop that runs the heartbeat and the kill-switch check. A slow enough verifier is a slow kill switch.
+MAX_TOLERANT_QUOTE_CHARS = 400
+MAX_TOLERANT_HAYSTACK_CHARS = 20_000
+
+
+#: How long a whitespace-tolerant comparison may take, in characters of input. The exact and
+#: whitespace-normalised checks run at C speed; only the tolerant fallback costs real time, so that
+#: fallback is bounded by BOTH sides. Measured before this bound: a 400-character quote against a
+#: 500 KB haystack sharing its characters took 17 seconds, inline in a phase, which blocks the event
+#: loop that runs the heartbeat and the kill-switch check. A slow enough verifier is a slow kill switch.
+MAX_TOLERANT_QUOTE_CHARS = 400
+MAX_TOLERANT_HAYSTACK_CHARS = 20_000
+
+
 def quote_appears(quote: str, haystack: str) -> bool:
-    """True when enough of ``quote`` appears in ``haystack``.
+    """True when the finding's quote can be found in the changed lines.
+
+    Three tiers, cheapest first, because this runs inline in a phase:
+
+    1. **Exact** -- a substring test at C speed. This is the overwhelmingly common case: a model
+       quoting a line it was shown.
+    2. **Whitespace-normalised** -- reflowed text, also C speed, and it catches the reformatting a
+       model does when it joins two lines.
+    3. **Tolerant coverage** -- the fallback for a quote that is genuinely paraphrased. It is the only
+       expensive step, so it is bounded on both sides; past the bound a quote must match exactly or by
+       whitespace, which is the honest trade. The alternative was a verifier that can stall the agent.
 
     Coverage rather than equality: a model may quote two lines joined, or elide the middle of a long
     one. Requiring the whole string would reject honest findings; requiring nothing would accept
-    inventions. The threshold is a deliberate middle.
+    inventions.
     """
     q = _normalise(quote)
     if len(q) < MIN_QUOTE_CHARS:
         # Too short to be evidence of anything; do not let it vouch for a finding.
         return False
-    if len(q) > MAX_QUOTE_CHARS:
-        # Bounded: the comparison cost grows with the quote, and a model can send anything.
-        q = q[:MAX_QUOTE_CHARS]
     h = _normalise(haystack)
+    if not h:
+        return False
+
+    # A long quote is not evidence, it is a paste. Bounded because the comparison cost grows with it.
+    if len(q) > MAX_QUOTE_CHARS:
+        q = q[:MAX_QUOTE_CHARS]
+
+    # Tier 1 and 2: C-speed substring tests. `find_longest_match` is fast when the quote is CONTAINED,
+    # but it builds matching-block lists before it looks, so containment is worth testing first.
     if q in h:
         return True
-    # Longest common run of characters, measured on the quote's own characters.
+
+    # Tier 3: the tolerant comparison, bounded on both sides.
+    if len(q) > MAX_TOLERANT_QUOTE_CHARS or len(h) > MAX_TOLERANT_HAYSTACK_CHARS:
+        # Past the bound a quote must match exactly or by whitespace. Rejecting is the safe direction:
+        # a rejected true positive costs a missed comment, while stalling the verifier costs the
+        # heartbeat and the kill switch.
+        return False
+
     need = max(MIN_QUOTE_CHARS, int(len(q) * MIN_COVERAGE))
-    longest = _longest_common_run(q, h)
-    return longest >= need
-
-
-#: A quote longer than this is not evidence, it is a paste. Bounded because the comparison cost
-#: grows with it and a model can send anything.
-MAX_QUOTE_CHARS = 2_000
+    return _longest_common_run(q, h) >= need
 
 
 def _longest_common_run(a: str, b: str) -> int:
@@ -215,6 +254,8 @@ def changed_lines_for(pr: Any) -> dict[str, str]:
 
 __all__ = [
     "MAX_QUOTE_CHARS",
+    "MAX_TOLERANT_HAYSTACK_CHARS",
+    "MAX_TOLERANT_QUOTE_CHARS",
     "MIN_COVERAGE",
     "MIN_QUOTE_CHARS",
     "GroundingReport",

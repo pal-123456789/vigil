@@ -152,16 +152,52 @@ def test_a_finding_with_no_quote_is_refused() -> None:
 # --------------------------------------------------------------------------- #
 # determinism and cost
 # --------------------------------------------------------------------------- #
-def test_the_longest_common_run_is_fast_on_a_large_input() -> None:
+def test_the_comparison_is_fast_when_the_quote_is_NOT_contained() -> None:
     """The verifier runs inline in a phase, so its cost blocks the heartbeat and the kill switch.
 
-    The hand-rolled DP took 13.5 s here. This asserts the order of magnitude, not a benchmark.
+    This is the regression test for a real defect, and the FIRST version of this test could not fail:
+    it compared `"a"*400` against `"b"*200_000`, which share no characters, so `find_longest_match`
+    returned immediately without entering its search. A passing test that cannot fail is worse than no
+    test, because it reports safety it never checked.
+
+    The case that DOES cost is characters shared but the quote not contained -- a paraphrase, or a
+    quote from a line that was edited. Measured before the bound: 17.0 s at 500 KB. Now sub-second.
     """
     import time
 
+    for kb in (20, 120, 500):
+        # 'aab' repeated shares 'a' with the quote, but contains no run of 400 'a's, so the search
+        # runs. This is the shape that made the old implementation take seconds.
+        haystack = ("aab" * (kb * 1024 // 3 + 1))[: kb * 1024]
+        t0 = time.perf_counter()
+        result = quote_appears("a" * 400, haystack)
+        elapsed = time.perf_counter() - t0
+        assert result is False
+        assert elapsed < 1.0, (
+            f"a {kb} KB haystack took {elapsed:.2f}s; that is time the kill switch does not get"
+        )
+
+
+def test_a_contained_quote_is_found_at_C_speed() -> None:
+    """Containment is the common case and must never hit the expensive path."""
+    import time
+
+    haystack = ("x" * 1999 + "\n") * 60 + "the exact line we are looking for"
     t0 = time.perf_counter()
-    assert quote_appears("a" * 400, "b" * 200_000) is False
-    assert time.perf_counter() - t0 < 2.0, "the comparison must not take seconds"
+    assert quote_appears("the exact line we are looking for", haystack) is True
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_a_quote_longer_than_the_tolerant_bound_must_match_exactly() -> None:
+    """Past the bound a quote must match exactly or by whitespace. Rejecting is the safe direction: a
+    missed comment costs a finding, a stalled verifier costs the heartbeat."""
+    from vigil.verify.grounding import MAX_TOLERANT_QUOTE_CHARS
+
+    long_quote = "a" * (MAX_TOLERANT_QUOTE_CHARS + 100)
+    # not contained, and shared characters, so only the bound keeps this cheap
+    assert quote_appears(long_quote, "aab" * 5000) is False
+    # contained, so it is still kept at full length
+    assert quote_appears(long_quote, "prefix " + long_quote + " suffix") is True
 
 
 def test_a_huge_quote_is_bounded() -> None:

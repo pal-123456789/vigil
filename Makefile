@@ -42,3 +42,7 @@ sandbox-image: ## build the hardened sandbox image
 .PHONY: sandbox-check
 sandbox-check: ## prove the hardened sandbox really isolates (needs the image)
 	uv run pytest tests/sandbox -q -m docker
+
+.PHONY: judge
+judge: ## the whole judge path: one command, a verdict, and evidence/ to back it
+	bash scripts/judge.sh

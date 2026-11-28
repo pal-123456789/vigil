@@ -723,6 +723,16 @@ class PolicyContext(BaseModel):
     #: membership, not just the id list: checking only that the step exists would let a call
     #: smuggle an arbitrary tool through a step that never declared it.
     plan_tools: dict[str, list[str]] = {}
+
+    #: How many reviews this run has already put on this head revision. Row 29
+    #: (R-REVIEW-ONCE) denies the second, which is what makes "one review per head" true
+    #: rather than merely intended. Counted from the run's own typed counters (I9), so the
+    #: decision never depends on a forge call.
+    reviews_on_head: int = 0
+
+    #: The review comment cap. Row 30 (R-REVIEW-SIZE) denies a review larger than this rather
+    #: than truncating it: a silently truncated review is not the review the agent wrote.
+    max_comments: int = 25
     arg_facts: dict[str, Any] = {}
     # MOD-10 row 12 (R-EXEC-NOSANDBOX) reads facts.sandbox_kind, but that fact is MOD-08's
     # SandboxCaps rather than a PolicyFacts field. It is declared here as a typed policy input so

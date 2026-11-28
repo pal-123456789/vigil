@@ -8,6 +8,8 @@ reach a handler.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 _FORBID = ConfigDict(frozen=True, extra="forbid")
@@ -95,6 +97,59 @@ class EmptyResult(BaseModel):
     model_config = _FORBID
 
     ok: bool = True
+
+
+# --------------------------------------------------------------------------- #
+# the review tools                                                             #
+# --------------------------------------------------------------------------- #
+class ReviewCommentArg(BaseModel):
+    """One line comment, as the model of a comment rather than the model of a finding.
+
+    A comment is addressed by (path, line, side); a finding is an observation. Keeping them apart
+    means a tool cannot post a comment with no line, which GitHub would reject anyway.
+    """
+
+    model_config = _FORBID
+
+    path: str = Field(min_length=1, max_length=500)
+    line: int = Field(ge=1)
+    side: Literal["RIGHT", "LEFT"] = "RIGHT"
+    body: str = Field(min_length=1, max_length=20_000)
+    finding_ids: list[str] = []
+
+
+class StageReviewArgs(BaseModel):
+    model_config = _FORBID
+
+    commit_id: str = Field(pattern=SHA_RE)
+    comments: list[ReviewCommentArg] = Field(default_factory=list, max_length=60)
+    summary_md: str = Field(min_length=1, max_length=60_000)
+    accept_heads: list[str] = []
+
+
+class StageReviewResult(BaseModel):
+    model_config = _FORBID
+
+    review_id: str
+    comments: int = 0
+    state: str = "PENDING"
+
+
+class SubmitReviewArgs(BaseModel):
+    model_config = _FORBID
+
+    review_id: str = Field(min_length=1, max_length=64)
+    body: str = Field(max_length=60_000)
+    comments: int = 0
+    accept_heads: list[str] = []
+
+
+class SubmitReviewResult(BaseModel):
+    model_config = _FORBID
+
+    review_id: str
+    state: str = "SUBMITTED"
+    comments: int = 0
 
 
 __all__ = [

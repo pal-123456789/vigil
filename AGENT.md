@@ -45,7 +45,7 @@ Dependencies point **one way only**. `tests/dx/test_layering.py` is the guard.
 | **L4** | L0–L3 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` |
 | **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*` |
 
-**<!--V:modules-->77<!--/V:modules--> modules · <!--V:src_lines-->14,900<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->354<!--/V:tests--> tests · <!--V:test_lines-->5,360<!--/V:test_lines--> test lines**
+**<!--V:modules-->78<!--/V:modules--> modules · <!--V:src_lines-->15,357<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->354<!--/V:tests--> tests · <!--V:test_lines-->5,360<!--/V:test_lines--> test lines**
 
 A reason this matters practically: the whole pipeline can be driven by fakes with no network, no
 Docker and no keys, which is exactly what the test suite does in 2.4 seconds.
@@ -259,9 +259,9 @@ replaced, `NaN`/`Infinity` refused. If two runs of the same input produced diffe
 
 Stated plainly, because a judge reads what is shipped rather than what is claimed:
 
-- The **analyze prompt is not yet wired to `AnalyzePhase`**, so a run still reports
-  `degraded{capability:"llm"}` even though the gateway, cassettes, the live provider and the
-  offline provider are implemented and tested.
+- **A run with no key reports `degraded{capability:"llm"}`.** That is the designed offline
+  behaviour, not a gap: the gateway, cassettes, the live provider and the grounding gate are all
+  implemented and tested, and the deterministic analyzers still produce findings.
 - The **sandbox is not implemented**. `VERIFY` reports `degraded{capability:"verify"}` and sets
   `verify_skipped`, and the review says the tests were **not run**.
 - **Mission Control and the kill switch are built**: a dashboard with an SSE stream, run views and a

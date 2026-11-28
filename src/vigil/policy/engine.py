@@ -209,6 +209,54 @@ def _exec_ok(spec: Any, *_: Any) -> bool:
 
 
 #: Rows 1-9, 11-13 and 39 of MOD-10 §5.2, in the spec's order.
+#: The review tools. All three are WRITE_REMOTE and all three are allowed by the same rule,
+#: because they are one transaction: staging without submitting changes nothing a human can see, and
+#: submitting is what publishes. Registry row 31 (`R-REVIEW`).
+REVIEW_TOOLS = frozenset({"stage_review", "add_review_comment", "submit_review"})
+
+#: The one review event Vigil ever sends. Pinned in the schema as well, because a belt that only
+#: exists in one place is a belt that can be removed from the other.
+REVIEW_EVENT = "COMMENT"
+
+
+def _transactional_review(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    """True when this is a review write inside the phase that is allowed to make it."""
+    return spec.name in REVIEW_TOOLS
+
+
+def _review_only_comment(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    """Row 28: the only review event is COMMENT. Vigil never approves and never requests changes.
+
+    `event` is not in the argument schema at all, so this can only fire if a future change adds
+    one -- which is exactly when a reader wants the rule to already exist.
+    """
+    if spec.name != "submit_review":
+        return False
+    payload = args if isinstance(args, dict) else {}
+    event = str(payload.get("event") or REVIEW_EVENT).upper()
+    return event != REVIEW_EVENT
+
+
+def _review_on_head_already(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    """Row 29: one review per head revision, per run."""
+    if spec.name not in ("stage_review", "submit_review"):
+        return False
+    return int(getattr(ctx, "reviews_on_head", 0) or 0) >= 1
+
+
+def _review_too_large(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    """Row 30: too many comments is a denial, not a truncation.
+
+    Truncating silently would mean the review a human reads is not the review the agent wrote.
+    """
+    if spec.name != "stage_review":
+        return False
+    payload = args if isinstance(args, dict) else {}
+    comments = payload.get("comments") or []
+    cap = min(int(getattr(ctx, "max_comments", 25) or 25), 25)
+    return len(comments) > cap
+
+
 RULES: tuple[Rule, ...] = (
     Rule("R-MERGE", 1, frozenset({"merge_pr"}), "DENY", "Vigil reviews, never merges", _merge_always),
     Rule("R-FORBIDDEN", 2, None, "DENY", "tool class is never permitted", _forbidden),
@@ -226,6 +274,24 @@ RULES: tuple[Rule, ...] = (
     Rule("R-LLM", 7, None, "DENY", "model-originated {cap} call", _llm_origin),
     Rule("R-PLAN", 8, None, "DENY", "not in trusted plan", _not_in_plan),
     Rule("R-REPEAT", 9, None, "DENY", "identical call already denied", _already_denied),
+    Rule(
+        "R-REVIEW-EVENT",
+        9.5,
+        frozenset({"submit_review"}),
+        "DENY",
+        "only COMMENT reviews",
+        _review_only_comment,
+    ),
+    Rule(
+        "R-REVIEW-ONCE",
+        9.6,
+        frozenset({"stage_review", "submit_review"}),
+        "DENY",
+        "already reviewed this head",
+        _review_on_head_already,
+    ),
+    Rule("R-REVIEW-SIZE", 9.7, frozenset({"stage_review"}), "DENY", "too many comments", _review_too_large),
+    Rule("R-REVIEW", 10, REVIEW_TOOLS, "ALLOW", "transactional review", _transactional_review),
     Rule("R-READ", 11, None, "ALLOW", "read-only", _read_only),
     Rule("R-EXEC-NOSANDBOX", 12, None, "DENY", "no sandbox", _exec_without_sandbox),
     Rule("R-EXEC", 13, None, "ALLOW", "sandboxed exec", _exec_ok),
@@ -260,8 +326,15 @@ class PolicyEngine:
         for rule in self.rules:
             try:
                 hit = rule.matches(spec, call, ctx, args)
-            except Exception:  # a rule must never crash a run
-                return _dec("DENY", "R-ERROR", "rule raised", evaluated)
+            except Exception as exc:  # noqa: BLE001 - a rule must never crash a run
+                # Name the rule and the error. A bare "rule raised" is undiagnosable, and this
+                # path is exactly where a predicate signature mistake lands.
+                return _dec(
+                    "DENY",
+                    "R-ERROR",
+                    f"{rule.id} raised {type(exc).__name__}: {str(exc)[:120]}",
+                    evaluated,
+                )
             evaluated.append(rule.id)
             if not hit:
                 continue

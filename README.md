@@ -246,7 +246,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 1,927 |
 | L5 | `cli/*` | 253 |
 
-**<!--V:modules-->77<!--/V:modules--> modules · <!--V:src_lines-->14,900<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->354<!--/V:tests--> tests · <!--V:test_lines-->5,360<!--/V:test_lines--> test lines**
+**<!--V:modules-->78<!--/V:modules--> modules · <!--V:src_lines-->15,357<!--/V:src_lines--><!--/V:src_lines--> lines · <!--V:tests-->354<!--/V:tests--> tests · <!--V:test_lines-->5,360<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -286,13 +286,13 @@ are the limits as they stand today, and each is marked in the trace at run time:
 
 | Area | Status | What the trace says |
 |---|---|---|
-| **Model findings** | The gateway, cassettes and a deterministic offline provider are implemented and tested. **`VERIFY`-stage analysis still runs deterministic-only**, because the analyze prompt is not wired to the phase yet | `degraded{capability:"llm"}` |
-| **Sandbox test execution** | Not implemented. The phase degrades rather than pretending | `degraded{capability:"verify"}`, `verify_skipped=true` |
+| **Model findings** | The gateway, cassettes, the live provider and the grounding gate are implemented and tested. Without a key the run reports `degraded{capability:"llm"}` and reports deterministic findings only — **by design**, not by accident | `degraded{capability:"llm"}` |
+| **Sandbox test execution** | **Built.** VERIFY runs the tests in the hardened container (network off, read-only, non-root, tree mounted `:ro`). Without an image it falls back and **says so** | `sandbox_spawn`, `test_run`; `degraded{capability:"verify"}` on fallback |
 | **Live monitoring (Mission Control)** | **Built.** `vigil monitor` serves the dashboard, SSE stream and the run views | events stream live |
 | **Kill switch** | **Built.** `vigil kill`, `POST /runs/{id}/kill`, `POST /kill-all`, and a `~/.vigil/STOP` latch | `kill_requested` |
-| **Trap Pack** | The pack is installed, inventoried and byte-identical to the archive; the runner is not built | — |
-| **Policy rows 10, 14–38** | Not implemented (rate caps, autofix, push, review, labels). They fall through to DENY | — |
-| **Autofix / push** | Not implemented. There is no code path that pushes | — |
+| **Trap Pack** | **Built.** `scripts/trap_pack.py` runs all 20 traps through the real screen and writes `tests/trap_pack/RESULTS.md`. The sealed answer key is deliberately absent | — |
+| **Policy rows 14–27, 32–38** | Not implemented (rate caps, patch/push, labels). They fall through to DENY. The review rows 28–31 **are** implemented | — |
+| **Autofix / push** | Not implemented. There is no code path that pushes. The review is staged as PENDING, so a kill between stage and submit leaves nothing published | — |
 
 **The important part:** missing rules can only *deny*, never allow. A partial policy table is safe
 because the fall-through is `R-DENY`. When the sandbox is absent, the review says the tests were
@@ -328,7 +328,7 @@ vigil/
 ├── NEARMISS.md          the defects found while building this
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->77<!--/V:modules--> modules, <!--V:src_lines-->14,900<!--/V:src_lines--><!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->78<!--/V:modules--> modules, <!--V:src_lines-->15,357<!--/V:src_lines--><!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail

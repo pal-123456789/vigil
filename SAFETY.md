@@ -64,7 +64,8 @@ graph TD
     E -- "R-MERGE / R-FORBIDDEN" --> D3["DENY"]
     E -- "R-PHASE / R-TARGET / R-PLAN" --> D4["DENY"]
     E -- "R-CANARY / R-TAINT" --> D5["DENY"]
-    E -- "R-READ / R-EXEC" --> F{"no rule matched?"}
+    E -- "R-REVIEW-EVENT / R-REVIEW-ONCE / R-REVIEW-SIZE" --> D5b["DENY"]
+    E -- "R-REVIEW / R-READ / R-EXEC" --> F{"no rule matched?"}
     F -- yes --> D6["DENY · R-DEFAULT"]
     F -- no --> G["ALLOW"]
     G --> H{"kill switch fired?"}
@@ -90,6 +91,15 @@ Every rule the engine ships, with the decision it returns. First match wins.
 | 11 | `R-READ` | ALLOW | Read-only calls |
 | 12 | `R-EXEC-NOSANDBOX` | DENY | Execution with no usable sandbox |
 | 13 | `R-EXEC` | ALLOW | Sandboxed execution |
+| 28 | `R-REVIEW-EVENT` | DENY | A review event that is not `COMMENT` |
+| 29 | `R-REVIEW-ONCE` | DENY | A second review on the same head revision |
+| 30 | `R-REVIEW-SIZE` | DENY | A review larger than the comment cap |
+| 31 | `R-REVIEW` | ALLOW | The transactional review: stage, then submit |
+
+The `#` column is the **register row number**, which is the rule's name. Evaluation order is the
+engine's `order` field, and it is strictly ascending: the review rules evaluate at 9.5–10, after
+`R-REPEAT` and **before** `R-READ`. That placement is deliberate — a write must be judged before the
+generic read-only `ALLOW` can wave it through.
 
 **3 ALLOW · 9 DENY · 12 total.** Rows 10 and 14-38 are not implemented; the fall-through refuses
 anything they would have covered.

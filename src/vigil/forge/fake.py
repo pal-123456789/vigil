@@ -193,7 +193,9 @@ class FixtureForge:
         self.pending_reviews.append(payload)
         from vigil.models import ReviewHandle
 
-        return ReviewHandle(id=rid, state="pending")
+        # `review_id`, not `id`, and an uppercase state: the model is the contract, and a fixture
+        # that bends it would let a real mismatch hide behind a green test.
+        return ReviewHandle(review_id=rid, state="PENDING")
 
     async def submit_review(
         self, handle: Any, body: str, *, accept_heads: Any = None, commit_gate: Any = None

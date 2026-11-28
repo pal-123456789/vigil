@@ -133,6 +133,12 @@ def register_read_tools(registry: "ToolRegistry") -> None:
     registry.register(_read_spec("get_pr", GetPRArgs, GetPRResult), get_pr)
     registry.register(_read_spec("get_diff", GetDiffArgs, GetDiffResult), get_diff)
     registry.register(_read_spec("get_ci_state", GetCIStateArgs, GetCIStateResult), get_ci_state)
+    # The review tools are registered here too, so a run that can read can also post. Both are
+    # WRITE_REMOTE, so the policy engine sees them and the effects ledger makes a resumed run reuse
+    # the same review instead of posting a second one.
+    from vigil.tools.review_tools import register_review_tools
+
+    register_review_tools(registry)
     registry.register(
         ToolSpec(
             name="screen_text",

@@ -238,6 +238,9 @@ class RunContext:
             approvals=None,
             now_ms=int(getattr(self, "_now_ms", 0)),
             plan_tools=plan_tools,
+            # Counted from the run's own counters, so the rule reads typed state (I9) rather
+            # than a forge call at decision time.
+            reviews_on_head=int(dict(self.state.counters).get("reviews_submitted", 0)),
         )
 
     def apply_patch(self, phase: Phase, patch: dict[str, Any]) -> RunState:

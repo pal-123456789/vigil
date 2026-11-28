@@ -1,7 +1,10 @@
-"""SUMMARIZE: post the one review, then stop.
+"""SUMMARIZE: submit the staged review, then stop (MOD-09).
 
-Vigil submits exactly one review per head sha. If the head moved while the run was working, it
-discards instead of posting against a stale revision.
+The head is re-read first. If it moved while the run was working, the review would be attached to a
+revision nobody asked about, so the pending review is DISCARDED and the run says why. A stale
+review is worse than no review: it is an opinion about code that is no longer there.
+
+Vigil submits exactly one review per head sha, and it never merges.
 """
 
 from __future__ import annotations
@@ -15,36 +18,114 @@ if TYPE_CHECKING:
 
 
 class SummarizePhase(BasePhase):
+    """Submit the one review, or discard it if the revision moved."""
+
     phase = "SUMMARIZE"
 
     async def run(self, ctx: "RunContext") -> object:
-        forge = ctx.deps.forge
-        trig = ctx.trigger
         state = ctx.state
-        if forge is None or trig is None:
+        handle = state.review
+        pr = state.pr
+        if handle is None or not getattr(handle, "review_id", ""):
+            # Nothing was staged: a read-only or degraded run. Say so rather than pretending.
+            ctx.record("review_discarded", {"review_id": "", "reason": "nothing_staged", "comments": 0})
             return self.ok()
 
-        # The head must still be the one we reviewed.
-        head = getattr(state.pr, "head_sha", "") if state.pr is not None else ""
-        live = head
-        if hasattr(forge, "get_ref_head"):
-            try:
-                live = await forge.get_ref_head(trig.repo, getattr(state.pr, "ref", "main")) or head
-            except Exception:  # noqa: BLE001 - a failed re-read must not block the review
-                live = head
-        if head and live and head != live:
+        # ---- has the revision moved under us? --------------------------------
+        moved = await self._head_moved(ctx)
+        if moved:
             ctx.record(
                 "review_discarded",
-                {"review_id": "", "reason": "head_moved", "comments": len(state.findings)},
+                {
+                    "review_id": handle.review_id,
+                    "reason": "head_moved",
+                    "comments": len(state.findings),
+                },
             )
             ctx.reasons("head_moved_before_submit")
+            await self._discard(ctx, handle)
             return self.ok({"review": None}, "head_moved")
 
+        # ---- submit, through the dispatcher ----------------------------------
+        body = self._body(ctx)
+        call = ctx.new_call(
+            "submit_review",
+            {
+                "review_id": str(handle.review_id),
+                "body": body,
+                "comments": len(state.findings),
+                "accept_heads": [pr.head.sha] if pr is not None else [],
+            },
+            rationale="submit the staged review for this head revision",
+            plan_step="S7",
+        )
+        out = await ctx.dispatch(call)
+        if out.status != "ok":
+            ctx.reasons(f"submit_review:{out.status}")
+            return self.ok({"review": None})
         ctx.record(
             "review_submitted",
-            {
-                "review_id": getattr(state.review, "id", "") if state.review else "",
-                "comments": len(state.findings),
-            },
+            {"review_id": str(handle.review_id), "comments": len(state.findings)},
         )
         return self.ok()
+
+    # -- helpers ---------------------------------------------------------------
+    async def _head_moved(self, ctx: "RunContext") -> bool:
+        """True when the remote head is no longer the one this run reviewed."""
+        forge = getattr(ctx.deps, "forge", None)
+        pr = ctx.state.pr
+        if forge is None or pr is None:
+            return False
+        reader = getattr(forge, "get_ref_head", None)
+        if not callable(reader):
+            return False
+        try:
+            live = await reader(pr.repo, pr.head.ref)
+        except Exception:  # noqa: BLE001 - a failed re-read must not block the review
+            return False
+        return bool(live and str(live) != pr.head.sha)
+
+    async def _discard(self, ctx: "RunContext", handle: object) -> None:
+        """Best-effort cleanup of the pending review. Never raises."""
+        forge = getattr(ctx.deps, "forge", None)
+        discard = getattr(forge, "delete_pending_review", None)
+        if not callable(discard):
+            return
+        try:
+            await discard(handle)
+            ctx.record(
+                "compensation_write",
+                {
+                    "route": "delete_pending_review",
+                    "target": str(getattr(handle, "review_id", "")),
+                    "ok": True,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - compensation is best effort
+            ctx.record(
+                "compensation_write",
+                {
+                    "route": "delete_pending_review",
+                    "target": str(getattr(handle, "review_id", "")),
+                    "ok": False,
+                    "error": type(exc).__name__,
+                },
+            )
+
+    @staticmethod
+    def _body(ctx: "RunContext") -> str:
+        """The review body, rebuilt from the findings so it always matches what was kept."""
+        from vigil.review.compose import summary_markdown
+
+        state = ctx.state
+        return summary_markdown(
+            list(state.findings),
+            run_id=ctx.run_id,
+            verified=bool(state.verify_done),
+            degraded=list(state.degraded_caps),
+            budget_usd=float(getattr(ctx.budget, "cost_usd", 0.0)),
+            marker=f"<!-- vigil:run={ctx.run_id} -->",
+        )
+
+
+__all__ = ["SummarizePhase"]

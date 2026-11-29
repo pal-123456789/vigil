@@ -98,7 +98,9 @@ class Fixture:
         from vigil.models import CIJob, CIState
 
         raw = str(self.ci.get("state") or "pending")
-        allowed = {"success", "failure", "pending", "error", "unknown"}
+        # The model's vocabulary. This set listed "unknown", which CIState rejects, so a fixture with
+        # an unrecognised CI state raised a ValidationError instead of degrading to "none".
+        allowed = {"success", "failure", "pending", "error", "none"}
         jobs = [
             CIJob(
                 id=int(j.get("id") or i + 1),
@@ -109,7 +111,7 @@ class Fixture:
             for i, j in enumerate(self.ci.get("jobs") or [])
             if isinstance(j, dict)
         ]
-        return CIState(state=raw if raw in allowed else "unknown", failed_jobs=jobs)
+        return CIState(state=raw if raw in allowed else "none", failed_jobs=jobs)  # type: ignore[arg-type]
 
 
 def load_fixture(name: str = "fx00", root: Path | None = None) -> Fixture:

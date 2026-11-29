@@ -95,7 +95,12 @@ def run(
                 fg=typer.colors.YELLOW,
                 err=True,
             )
-        deps, resolved_head, resolved_repo = _build_deps(repo, mode, settings, trace_dir)
+        deps, resolved_head, resolved_repo = _build_deps(repo, mode, settings, trace_dir, shadow=shadow)
+        if not resolved_head and not head_sha:
+            # A real pull request: pin the head now, so the run (and a durable record) names the exact
+            # revision it reviewed. A head that moves during the run is caught again in SUMMARIZE.
+            snapshot = asyncio.run(deps.forge.get_pr(repo, pr))
+            resolved_head = str(snapshot.head.sha)
         if sandbox:
             _attach_sandbox(deps, tree)
         shadow_forge = None
@@ -158,7 +163,9 @@ def run(
         _fail(exc)
 
 
-def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> tuple[Any, str, str]:
+def _build_deps(
+    repo: str, mode: str, settings: Any, trace_dir: Path | None, *, shadow: bool = False
+) -> tuple[Any, str, str]:
     """Wire the forge for the requested mode. Offline needs no key and no network."""
     from vigil.runtime import ToolDeps
 
@@ -172,19 +179,24 @@ def _build_deps(repo: str, mode: str, settings: Any, trace_dir: Path | None) -> 
         # A fixture is the forge for EVERY mode: the mode selects the MODEL provider, not the forge.
         # Falling through to the error below made `--mode replay` fail for a fake: repository.
         return ToolDeps(forge=FixtureForge(fixture)), fixture.head_sha, fixture.repo
-    if mode == "offline":
-        raise VigilError("offline mode reads a fake: repository; pass --repo fake:fx03 or choose --mode live")
-    if mode == "live":
-        # The live forge is not built: this project talks to GitHub through a forged protocol, and
-        # the real client is out of scope. The statement used to say "not wired yet", which was true
-        # when it was written and became misleading once the live MODEL path worked -- a reader could
-        # reasonably conclude that `--mode live` did nothing at all. The model leg IS live; only the
-        # forge is a fixture.
+    if mode not in ("offline", "replay", "live"):
+        raise VigilError(f"unknown mode {mode!r}; use offline, replay or live")
+    # A real repository: the live GitHub forge (forge/github.py). The MODE still only selects the
+    # model provider -- `--mode offline` reviews a real pull request with the deterministic analyzers
+    # and no model at all.
+    if "/" not in repo or repo.count("/") != 1:
+        raise VigilError(f"--repo must be owner/name or fake:<fixture>, got {repo!r}")
+    from vigil.forge.github import github_forge_from_settings
+
+    forge = github_forge_from_settings(settings)
+    if not forge.authenticated and not shadow:
+        # Writing a review needs a token; reading a PUBLIC pull request does not. Without a token the
+        # only honest run is one that writes nothing.
         raise VigilError(
-            "no live forge: this build reviews fixtures (--repo fake:fxNN). "
-            "The MODEL path is live: --mode live consults the real endpoint when a fixture is given."
+            "no GITHUB_TOKEN: a review cannot be posted. Add --shadow to review a public pull request and "
+            "write nothing, or set GITHUB_TOKEN (a token with pull-request write access to that repository)."
         )
-    raise VigilError(f"unknown mode {mode!r}; use offline, replay or live")
+    return ToolDeps(forge=forge), "", repo
 
 
 #: How often the kill files are checked. 200 ms is the contract, and it bounds how long a run can

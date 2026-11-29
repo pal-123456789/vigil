@@ -78,6 +78,11 @@ class GatherPhase(BasePhase):
         if additions + deletions > max_lines:
             return self.over_cap("changed_lines")
         ci_state = "unknown"
+        # The snapshot goes into the state BEFORE the CI read. R-TARGET allows a sha-bearing call only
+        # for this run's own shas, which it reads from state.pr; with the snapshot still local, the
+        # head was unknown and EVERY run's CI read was denied ("target outside this run"), so ci_state
+        # was always "unknown" -- in the shipped evidence too (found 29 Nov via a live GitHub run).
+        ctx.state = ctx.state.model_copy(update={"pr": pr})
         read_ci = ctx.new_call(
             "get_ci_state",
             {"repo": trig.repo, "sha": pr.head.sha},

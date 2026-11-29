@@ -538,3 +538,75 @@ particular caller gets a different caller (here, `update()` with a key the autho
 check is wired to a fact that is never supplied, so the check exists, passes its own tests with a
 hand-built context, and protects nothing. The second one is the harder to see: a rule table with sixteen
 rows *looks* complete. The only way to find it is to run the real wiring and ask which rows ever fire.
+
+## 19. The kill worked, and then the run said it had finished
+
+**What happened.** Fixing the "kill leaves the staged review pending" limit from #18, the first test drove
+the real pipeline, fired the kill the instant the forge accepted the staged review, and asserted on the
+forge. It failed for three reasons, not one:
+
+- `Orchestrator._compensate` only *recorded* `cancelled`. Nothing deleted the review the design staged
+  precisely so it could be deleted.
+- the kill landed *inside* the stage call, so `race_cancel` discarded the call's result (correctly: a value
+  that arrives after a kill must not move the run on). The review existed on the forge, and the run no
+  longer knew its id. Fixing only `_compensate` would have passed a test that killed *after* ACT and missed
+  the realistic case. The stage tool now notes the id **write-ahead**, before it returns.
+- `derive_status` read the run's flags and never its terminal phase, so **every killed run reported
+  `done`**, and so did every run stopped because the head moved. The kill switch worked; the summary, the
+  commit status and the dashboard then said the review had completed.
+
+And the test double was lying too: `FixtureForge.delete_pending_review` read `handle.id`, a field
+`ReviewHandle` does not have, so every delete matched nothing and reported success. The SUMMARIZE
+head-moved discard had "worked" against it for two days. It now deletes by `review_id` and raises on an
+unknown id, as a real forge would.
+
+**What is still open.** A kill that cancels the HTTP create request before the response arrives cannot know
+whether a review exists. That needs a reconcile pass by marker, which is not built (README, SAFETY.md §2.3).
+
+**The lesson.** A compensation path is only tested by firing the kill at the *worst* moment, and the worst
+moment is inside the write, not between two phases. And a status function is part of the kill switch: a
+kill that is reported as success is, to everyone reading the summary, a kill that did not happen.
+
+## 20. The configuration file was documented, parsed, tested, and never read
+
+**What happened.** INIT fetched `.vigil.toml` only `if forge and base_sha`, and took `base_sha` from the
+trigger. The `Trigger` model has no `base_sha` field. So the condition never held, the file was never
+fetched, and every repository ran on the built-in defaults whatever it had committed. The loader's own
+tests were thorough (fail closed, lower-only, subset-only), which is exactly why nobody noticed: the
+part that was tested was correct, and the part that was missing had no test that could fail.
+
+Fixing the fetch exposed the next layer: *nothing consumed the result*. `base_config` was written to the
+state and read by no phase, and even the operator's own `VIGIL_MAX_COMMENTS` was ignored, because the
+comment cap was a hard-coded 25 in two places. And the policy rule that checks the cap had `or 25`, so a
+configured cap of 0 ("summary only") became 25.
+
+INIT now reads the file at the PR's **base** sha (the PR's own copy is never read, so a PR cannot review
+itself with limits it wrote), and the comment cap is the lowest of the ceiling, the operator's setting and
+the file, with ACT and the policy engine reading the same number. Measured: the three scoreboards are
+identical before and after. **Only the comment cap binds today**; the other sections are parsed, clamped
+and recorded in `config_loaded`, and the README says so.
+
+**The lesson.** "The loader is implemented and tested" and "the configuration works" are different claims.
+The test that catches this drives a real run with a file at the base sha and asserts on what reached the
+forge.
+
+## 21. The judge path stopped every later run on the judge's machine
+
+**What happened.** Running the full suite after `make judge` failed 30 watcher tests with an immediate
+`halted`. The cause was a file: `~/.vigil/STOP`, containing the word `judge`. Check 8 of `make judge`
+starts the dashboard and presses KILL ALL to prove the route accepts a kill with the intent header. With
+no run in that process, the route correctly falls back to the cross-process channel, the STOP latch, and
+it wrote that latch into the **real** Vigil home. It outlived the judge. After one `make judge`, every
+later `vigil run` and `vigil watch` on that machine stopped at its first check, and a *second*
+`make judge` failed its own test step because of the first one's latch.
+
+A judge who ran the one-command verdict and then tried the demo would have watched the agent do nothing.
+
+**The fix, three layers.** `judge.sh` now runs in its own throwaway `VIGIL_HOME` and its kill-all check
+passes only if the latch landed there *and* the real home is unchanged. The test suite gets a fresh
+`HOME` and `VIGIL_HOME` per test (`tests/conftest.py`), so no test can read or write the developer's.
+And `vigil run` says, before it starts, when a latch is present and how to remove it.
+
+**The lesson.** A verdict command has a side-effect budget of zero. "It passed" is not enough; it has to
+leave the machine as it found it, and the only way to know is to assert on the state outside the
+sandbox the check thinks it is in.

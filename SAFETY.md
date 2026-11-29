@@ -252,10 +252,35 @@ That last line is what makes a second `KILL ALL` idempotent instead of a new eve
 {"kind": "kill_requested",  "data": {"channel": "cli", "reason": "operator stop", "actor": "..."}}
 {"kind": "sandbox_kill",    "data": {"tier": 1, "pids": [...], "ms": 20, "ok": true}}
 {"kind": "cancelled",       "data": {"pending_not_started": [...], "inflight_aborted": [...]}}
+{"kind": "compensation_write", "data": {"route": "delete_pending_review", "target": "rev_1", "ok": true}}
+{"kind": "review_discarded",   "data": {"review_id": "rev_1", "reason": "cancelled", "comments": 1}}
+{"kind": "run_end",            "data": {"status": "aborted", "review_state": "discarded", ...}}
 ```
 
 A cancelled call reaches a **terminal** status — `cancelled` or `not_started` — so `I10` (every
 proposed call reaches exactly one terminal state) holds even through a kill.
+
+**What a kill undoes.** The review is staged as PENDING in ACT and submitted in SUMMARIZE, so a kill
+between the two can be reversed, and since 29 Nov it is: the abort path deletes the staged review,
+records the compensating write, and the run ends `aborted` with `review_state: "discarded"`. Three
+details make that hold under pressure (each is a test in `tests/reliability/test_kill_withdraws_review.py`):
+
+- **The kill can land inside the stage call.** The dispatcher then discards the call's result, as it
+  must, so the review's id never reaches the run state. The stage tool therefore notes the id
+  *write-ahead*, before returning, and the abort path reads that note.
+- **The delete is not cancellable by the kill that triggered it**, and it is bounded by
+  `compensation_timeout_s` instead, so a hung forge cannot hold the abort open.
+- **A failed or timed-out delete is never reported as a discard.** It is a `compensation_write{ok:false}`
+  and the run reason `review_left_pending`; an unsubmitted review is invisible to everyone but the bot,
+  so that is the safe failure, but it is a stated one.
+
+**The one window that remains:** a kill that cancels the HTTP request to create the review *before the
+forge's answer arrives* cannot know whether the review exists. Closing it needs a reconcile pass that
+finds the run's marker on the next run; that is not built.
+
+Before this, `derive_status` read only the run's flags, never its terminal phase, so **every killed
+run reported `done`** — the kill worked, and the summary, the commit status and the dashboard then
+said the review had completed. A killed run now reports `aborted`.
 
 ---
 
@@ -384,8 +409,8 @@ safety document that leaves out what it knows is not one.
 
 | Limit | Why it is a limit, not a bug in a claim | Where |
 |---|---|---|
-| A kill leaves the staged review PENDING | Never submitted and invisible to anyone but the bot, but not deleted. `Orchestrator._compensate` records `cancelled` only; the real `delete_pending_review` runs only on the SUMMARIZE path. The README's "nothing is published" is true; "nothing is left behind" would not be | `orchestrator.py`, `phases/summarize.py` |
-| `.vigil.toml` is not loaded from the base branch in practice | The loader is implemented and tested (it fails closed, and a PR cannot widen a limit), but INIT calls it without `base_sha` and only when the trigger carries one, so `base_config` stays empty and defaults apply | `phases/init.py` |
+| ~~A kill leaves the staged review PENDING~~ **Fixed 29 Nov (second pass)** | `Orchestrator._compensate` now deletes the staged review, bounded by `compensation_timeout_s` and not cancellable by the fired token; the stage tool records the id write-ahead so a kill *during* the stage call is covered. **Remaining window:** an HTTP stage request cancelled before its response arrives leaves the outcome unknown; reconcile-by-marker is not built. See §2.3 | `orchestrator.py`, `tools/review_tools.py`, `tests/reliability/test_kill_withdraws_review.py` |
+| ~~`.vigil.toml` is not loaded from the base branch~~ **Fixed 29 Nov (second pass)** | INIT reads it at the base sha via the fail-closed loader. Only the comment cap is consumed so far; the other sections are recorded, not applied | `phases/init.py`, `runtime.py::comment_cap`, `tests/unit/test_init_base_config.py` |
 | `R-EXEC-NOSANDBOX` allows an *unknown* sandbox | Its comment says it fails closed; the code does not (`str(None) != "none"`), and the context defaults `sandbox_kind` to `"docker"`. No `EXEC` tool is registered, so it cannot fire today | `policy/engine.py`, `models.py` |
 | `R-REPEAT` never fires | The denied-call list is never supplied, and the digest hashes argument *names*, not values | `policy/engine.py`, `runtime.py` |
 | `R-DISCARD` never fires | There is no `discard_review` tool, and `PolicyFacts` has no review handle | `policy/engine.py` |

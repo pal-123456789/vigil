@@ -200,16 +200,13 @@ class OpenAICompatProvider:
             "temperature": float(_field(req, "temperature") or 0.0),
             "max_tokens": int(limit),
         }
-        schema_id = _field(req, "schema_id")
-        if schema_id:
-            body["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": str(schema_id).replace(".", "_"),
-                    "strict": True,
-                    "schema": {"type": "object"},
-                },
-            }
+        # The REAL schema for the id (see llm/schemas.py). This sent {"type": "object"} with
+        # strict: true for every id -- a constraint that constrained nothing.
+        from vigil.llm.schemas import response_format_for
+
+        fmt = response_format_for(_field(req, "schema_id"))
+        if fmt is not None:
+            body["response_format"] = fmt
         return body
 
     @staticmethod

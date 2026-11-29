@@ -610,3 +610,29 @@ And `vigil run` says, before it starts, when a latch is present and how to remov
 **The lesson.** A verdict command has a side-effect budget of zero. "It passed" is not enough; it has to
 leave the machine as it found it, and the only way to know is to assert on the state outside the
 sandbox the check thinks it is in.
+
+## 22. My own live test was answered from a recording, and the run said it was isolated
+
+**What happened.** To check the provider accepts a real JSON schema (it was sent `{"type":"object"}` with
+`strict: true` for every id, which constrains nothing), I made one capped live call before the change and
+one after, each with its own `VIGIL_HOME`. Both returned the same three findings, and the second reported
+`cost_usd: 0.0` for a "live" call. Zero is what a cassette hit costs.
+
+`build_run` resolved the home as `settings.vigil_home`, an attribute `Settings` does not have (the field
+is `home`), so `VIGIL_HOME` was ignored: the first run recorded its answer into the real `~/.vigil`, and
+the second was served that recording. The schema change had not been exercised at all, and the result
+looked exactly like success.
+
+The same line had a wider consequence. `--mode replay` used the operator's cassette directory *instead
+of* the committed one as soon as it held any file, so one live run on a machine switched that machine's
+replay scoreboard to a store with a single recording. And `judge.sh`'s new isolation (#21) did not cover
+cassettes, because the run never read the variable it set.
+
+**The fix.** The home comes from `Settings.home`. Replay looks up the operator's recordings first and the
+committed ones on a miss, per key (`ChainedCassettes`, read-only by construction). Then the real test:
+the leaked recording removed, one isolated live call with the strict `analyze.v1` schema, accepted by
+the provider, the same findings, `$0.005162` metered, the recording only in the isolated home.
+
+**The lesson.** A result that matches the previous one is not evidence that the new code ran. The tell
+was a number that should have changed and did not: cost. Before believing a live check, confirm it was
+live.

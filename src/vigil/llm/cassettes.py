@@ -186,4 +186,49 @@ class CassetteStore:
             self._fh = None
 
 
-__all__ = ["KEY_FIELDS", "Cassette", "CassetteKey", "CassetteStore", "key_for"]
+class ChainedCassettes:
+    """Several read-only stores consulted in order, per key: the first hit wins.
+
+    Replay uses it as ``[operator's recordings, committed recordings]``. A miss in every store raises
+    the LAST store's :class:`CassetteMiss` (the committed set's, whose nearest-key hint is the one a
+    reader can act on). Read-only by construction: it has no ``record`` and is never ``recording``,
+    so a chained replay can never write.
+    """
+
+    recording = False
+
+    def __init__(self, stores: list[CassetteStore]) -> None:
+        if not stores:
+            raise ValueError("ChainedCassettes needs at least one store")
+        self.stores = list(stores)
+        self.mode = "replay"
+
+    def lookup(self, key: CassetteKey) -> dict[str, Any]:
+        last: CassetteMiss | None = None
+        for store in self.stores:
+            try:
+                return store.lookup(key)
+            except CassetteMiss as miss:
+                last = miss
+        assert last is not None  # noqa: S101 - unreachable: the constructor refuses an empty chain
+        raise last
+
+    @property
+    def hits(self) -> int:
+        return sum(s.hits for s in self.stores)
+
+    @property
+    def misses(self) -> int:
+        """Keys that missed EVERY store (a per-store miss followed by a hit is not a miss)."""
+        return self.stores[-1].misses
+
+    @property
+    def stats(self) -> dict[str, int]:
+        return {"hits": self.hits, "misses": self.misses, "recorded": 0}
+
+    def close(self) -> None:
+        for store in self.stores:
+            store.close()
+
+
+__all__ = ["KEY_FIELDS", "Cassette", "CassetteKey", "CassetteStore", "ChainedCassettes", "key_for"]

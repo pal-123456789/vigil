@@ -56,6 +56,23 @@ class WiredRun:
         return await self.orchestrator.drive()
 
 
+def vigil_home(settings: Any) -> Path:
+    """The Vigil home for a run: ``Settings.home``, which ``load_settings`` fills from ``VIGIL_HOME``.
+
+    This read ``settings.vigil_home``, an attribute ``Settings`` does not have, so it always fell back
+    to ``~/.vigil`` and VIGIL_HOME was ignored for the default trace directory and for the cassettes:
+    an "isolated" run (the judge's, a test's) recorded into and replayed from the real home.
+    """
+    for attr in ("home", "vigil_home"):
+        value = getattr(settings, attr, None)
+        if value:
+            return Path(value)
+    import os
+
+    env = os.environ.get("VIGIL_HOME")
+    return Path(env) if env else Path.home() / ".vigil"
+
+
 def limits_from_settings(settings: Any) -> BudgetLimits:
     """Read the caps out of :class:`Settings`, falling back to the model's own defaults."""
 
@@ -90,15 +107,18 @@ def _build_gateway(*, mode: str, settings: Any, budget: Budget, home: Path) -> A
 
     cassette = None
     if mode == "replay":
-        from vigil.llm.cassettes import CassetteStore
+        from vigil.llm.cassettes import CassetteStore, ChainedCassettes
 
-        # Prefer the operator's own recordings, then fall back to the ones COMMITTED with the
-        # project. A judge clones the repo and has no recordings of their own, so without the
-        # fallback `--mode replay` would find nothing to replay.
+        # The operator's own recordings first, then the ones COMMITTED with the project, PER KEY.
+        # This used to pick ONE directory: the operator's as soon as it held any file at all. One live
+        # run therefore switched the machine's whole replay scoreboard to a store holding a single
+        # recording, and every other fixture missed. A judge has no recordings, so for a judge this is
+        # exactly the committed set; for an operator, their recordings win only where they exist.
         user = home / "cassettes"
         bundled = Path(__file__).resolve().parents[2] / "tests" / "cassettes"
-        where = user if user.exists() and any(user.glob("*.jsonl")) else bundled
-        cassette = CassetteStore(where, mode="replay")
+        stores = [CassetteStore(user, mode="replay")] if user.exists() and any(user.glob("*.jsonl")) else []
+        stores.append(CassetteStore(bundled, mode="replay"))
+        cassette = stores[0] if len(stores) == 1 else ChainedCassettes(stores)
     elif mode == "live":
         from vigil.llm.cassettes import CassetteStore
 
@@ -167,7 +187,7 @@ def build_run(
     cancel = cancels.new_run(rid)
     budget = Budget.from_limits(limits_from_settings(settings))
 
-    home = Path(getattr(settings, "vigil_home", None) or Path.home() / ".vigil")
+    home = vigil_home(settings)
     path = Path(trace_path) if trace_path is not None else home / "traces" / f"{rid}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -255,4 +275,4 @@ def build_run(
     )
 
 
-__all__ = ["MODES", "WiredRun", "build_run", "limits_from_settings"]
+__all__ = ["MODES", "WiredRun", "build_run", "limits_from_settings", "vigil_home"]

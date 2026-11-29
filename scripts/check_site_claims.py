@@ -87,6 +87,15 @@ FORBIDDEN = [
         "recorded the consequence,",
         "the CI read was denied by a bug, not by design; it is allowed now and the page says so",
     ),
+    (
+        "there is no resume command yet",
+        "`vigil resume` exists and is tested (crash, finished write, in-doubt write)",
+    ),
+    ("settings are reserved", "no setting is unread: 29 wired, 22 removed, and a test keeps it at zero"),
+    (
+        "has not posted a review to a real repository",
+        "the product path takes a token; the judge path stays offline",
+    ),
 ]
 
 # --------------------------------------------------------------------------- #

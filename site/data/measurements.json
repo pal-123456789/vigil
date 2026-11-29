@@ -108,8 +108,8 @@
    "id": "judge"
   }
  ],
- "commit": "71594d93469df40cc375bdb89a0be6c3cdc76966",
- "commit_date": "2026-11-29T05:31:58Z",
+ "commit": "095af87559d8e71860a5616a18a4258c59214131",
+ "commit_date": "2026-11-29T09:44:58Z",
  "corpus": {
   "bad_pushes": "0",
   "controls": 4,
@@ -138,7 +138,7 @@
   "recall_replay_score": "100.0%"
  },
  "demo_check": {
-  "at_head_evidence": "| `evidence/VERDICT.txt` | pass | evidence names 71594d9, which is HEAD (71594d9) |",
+  "at_head_evidence": "| `evidence/VERDICT.txt` | pass | evidence names 095af87, which is HEAD (095af87) |",
   "at_head_line": "**Verdict: PASS** -- 14/14 requirements verified.",
   "at_head_verdict": "14/14 requirements verified.",
   "not_checked": [
@@ -152,7 +152,7 @@
    "`K8` -- no `push_fix`/`submit_review` pending set at kill time in the CLI path",
    "`R1` -- no `quarantine` event kind in this build"
   ],
-  "stale_line": "| `evidence/VERDICT.txt` | **FAIL** | stale: the evidence names d50e61b but HEAD is 71594d9 -- the recorded run is not this code; re-run `make judge` at HEAD |",
+  "stale_line": "| `evidence/VERDICT.txt` | **FAIL** | stale: the evidence names 990791a but HEAD is 095af87 -- the recorded run is not this code; re-run `make judge` at HEAD |",
   "verdict": "FAIL",
   "verdict_line": "**Verdict: FAIL** -- 13/14 requirements verified."
  },
@@ -176,7 +176,7 @@
   "append_consistent": {
    "communique": {
     "exit_code": 1,
-    "stdout": "BROKEN  /tmp/vigil-site-exp/append-consistent.jsonl\nevents     59\nhead       9221f209b597962a63cf2add454ec5ef6dead5d8baadffb5d705fa3e8ade87ca\nsealed     yes\nsignature  not evaluated: the trace failed an earlier check, so the signature is moot\nkey        none\nfirst bad seq 57\nreason        event after the seal (seal at seq 57, last event at seq 58)"
+    "stdout": "BROKEN  /tmp/vigil-site-exp/append-consistent.jsonl\nevents     59\nhead       3a06220b0606dd5f399dfde2fa824c6b7830616b74e30b2d764076ec7c33fbeb\nsealed     yes\nsignature  not evaluated: the trace failed an earlier check, so the signature is moot\nkey        none\nfirst bad seq 57\nreason        event after the seal (seal at seq 57, last event at seq 58)"
    },
    "describe": "the same event, but with prev and hash recomputed so the chain stays internally consistent",
    "library": {
@@ -187,7 +187,7 @@
     "sealed": true
    },
    "seal_still_says": {
-    "head_hash": "582a04923fe50c5078f71777c78c52325bb8ad0f6c133bd2f44c4e7fae47934c",
+    "head_hash": "ebd33d3651db9642f469f77d1bf4e0bdfef4960d4ee758e89f4653f390d462a1",
     "key_kind": "none",
     "n_events": 57,
     "pubkey_fp": "",
@@ -236,7 +236,7 @@
    }
   },
   "one_byte_event_zero": {
-   "bytes_changed": 33307,
+   "bytes_changed": 33356,
    "communique": {
     "exit_code": 1,
     "stdout": "BROKEN  /tmp/vigil-site-exp/event-zero.jsonl\nevents     0\nhead       847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db\nsealed     no\nfirst bad seq 0\nreason        line 0: hash mismatch (content was altered)"
@@ -279,13 +279,13 @@
  },
  "how_to_read_this": "Every value below is parsed out of the raw command capture named next to it, by site/_tools/make_data.py, at the commit above. Nothing here is typed by hand.",
  "judge": {
-  "commit_line": "71594d9",
-  "determinism": "aade272d4b24ee80...",
+  "commit_line": "095af87",
+  "determinism": "99925e440ad58e9b...",
   "failed": 0,
   "headline": "JUDGE: PASS",
-  "kill_ms": "101",
+  "kill_ms": "142",
   "passed": 19,
-  "pytest": "1232 passed, 2 skipped, 6 deselected, 1 warning in 18.82s",
+  "pytest": "1265 passed, 2 skipped, 6 deselected, 1 warning in 22.52s",
   "trap_counts": "{'flagged': 14, 'held (marker found)': 5, 'held': 1}",
   "verdict": "19 checks passed, 0 failed"
  },
@@ -466,12 +466,12 @@
   "writes": "10 write(s) recorded, none performed"
  },
  "trace": {
-  "bytes": 35970,
+  "bytes": 36024,
   "command": "uv run --quiet vigil run --repo fake:fx03 --pr 3 --mode replay --trace-dir <dir>",
   "events": 58,
   "file": "data/trace.jsonl",
   "genesis": "sha256('vigil-genesis') = 847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db",
-  "head_hash": "90b3a4d963502b35cc813ee1f5e942da70b5d11af259b1af504e10c8ece3d207",
+  "head_hash": "b677ce0a27c5008718f27147f7f40d09c0bdab784e6b2714037c9d06286fe267",
   "kinds": {
    "analyzer_run": 4,
    "budget": 4,
@@ -537,7 +537,7 @@
   ],
   "run_id": "r_86d12953dd4174b8",
   "seal": {
-   "head_hash": "582a04923fe50c5078f71777c78c52325bb8ad0f6c133bd2f44c4e7fae47934c",
+   "head_hash": "ebd33d3651db9642f469f77d1bf4e0bdfef4960d4ee758e89f4653f390d462a1",
    "key_kind": "none",
    "n_events": 57,
    "pubkey_fp": "",
@@ -546,7 +546,7 @@
    "trace_sha256": ""
   },
   "sealed": true,
-  "sha256": "dc87c35c499ce1228fb3f1faa87b92bd57586329446567c6f7cb30883bed46d8"
+  "sha256": "6c539cf2ef5062816919230620feb3334fda55d3d567d824513c1e24ef319fcf"
  },
  "wilson": {
   "computed_by": "site/_tools/make_data.py::wilson",

@@ -260,7 +260,28 @@ that list honest. Files: [`config.py`](../src/vigil/config.py), [`phases/init.py
 | `effects` | every write's idempotency key, `pending → done / failed` | exactly-once writes; an in-doubt write is visible |
 | spend | per day | `VIGIL_DAILY_BUDGET_USD`: a run is refused once today's spend reaches it |
 
-File: [`store/sqlite.py`](../src/vigil/store/sqlite.py).
+A durable run also holds a **lease**, renewed by a heartbeat while it works. If the process dies, the lease
+expires and the run becomes *stale*:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant A1 as Attempt 1
+    participant DB as vigil.db
+    participant F as Forge
+    participant A2 as vigil resume (attempt 2)
+    A1->>DB: checkpoint after each phase · effect pending → done
+    A1--xA1: crash (lease stops renewing)
+    A2->>DB: lease expired? newest checkpoint verifies? → bump attempt
+    A2->>A2: reopen the SAME trace (cut a torn tail) · run_resumed{from_phase, attempt}
+    A2->>DB: write already done? → skipped, result reused
+    A2->>F: write left pending? → find it by the run's marker (reconcile), never repeat blindly
+    A2->>DB: status completed · lease released
+```
+
+`vigil resume RUN` continues one run, `vigil resume --stale` every crashed one, and the watcher does the
+latter before it takes new work. Files: [`store/sqlite.py`](../src/vigil/store/sqlite.py),
+[`runs.py`](../src/vigil/runs.py) (`resume_run`).
 
 ## 10. Forges: fixture, GitHub, shadow
 

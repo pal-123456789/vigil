@@ -1,9 +1,9 @@
 SHOT 7 - the audit trail
 ==============================================================================
   pristine trace:
-    OK  /tmp/vigil-demo-yojrq82h/run.jsonl
+    OK  /tmp/vigil-demo-bcu8am6o/run.jsonl
     events     58
-    head       90b3a4d963502b35cc813ee1f5e942da70b5d11af259b1af504e10c8ece3d207
+    head       b677ce0a27c5008718f27147f7f40d09c0bdab784e6b2714037c9d06286fe267
     sealed     yes
     signature  none: integrity since sealing only; this says nothing about who sealed it
     key        none
@@ -11,7 +11,7 @@ SHOT 7 - the audit trail
   changing event 1 (run_start): phase 'INIT' -> 'TAMPERED'
 
   tampered trace:
-    BROKEN  /tmp/vigil-demo-yojrq82h/tampered.jsonl
+    BROKEN  /tmp/vigil-demo-bcu8am6o/tampered.jsonl
     events     0
     head       847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db
     sealed     no

@@ -791,7 +791,8 @@ sealed      yes</code></pre>
       <h3>It cannot push</h3>
       <p>
         There is no <code>R-PUSH</code> rule, because there is nothing to refuse: the tool was never
-        written. The runtime registry holds seven tools — four reads plus <code>stage_review</code>,
+        written. It cannot approve either: <code>submit_review</code> takes an <code>event</code> and
+        <code>R-REVIEW-EVENT</code> denies anything but <code>COMMENT</code>. The runtime registry holds seven tools — four reads plus <code>stage_review</code>,
         <code>submit_review</code> and <code>discard_review</code>, the compensation a kill uses. The live
         GitHub forge has <code>push_commit</code> and <code>open_pr</code> only to raise an error. A grep
         for a call site finds nothing.
@@ -915,10 +916,10 @@ $ </code></pre>
       <h3>The judged path uses fixtures; real pull requests are a separate path</h3>
       <p>
         <code>make judge</code> and every number on this page run on the fourteen fixtures, so they need no
-        network and no token. The live GitHub forge is built and tested end to end against an in-memory
-        GitHub, and it has reviewed a real public pull request in shadow mode (<a href="#real">below</a>);
-        it has not posted a review to a real repository from this build, because that needs a token and
-        a repository that wants one.
+        network and no token. Real repositories are the product path — <code>vigil run</code>,
+        <code>vigil watch</code> and <code>vigil serve-webhook</code> all take <code>--repo owner/name</code>
+        or a real webhook — tested end to end against an in-memory GitHub and run against github.com in
+        shadow mode (<a href="#real">below</a>). With a token, the same binary posts the review.
       </p>
     </li>
     <li>
@@ -937,21 +938,12 @@ $ </code></pre>
       </p>
     </li>
     <li>
-      <h3>Durable state is opt-in, and there is no resume command yet</h3>
+      <h3>A plain <code>vigil run</code> is ephemeral on purpose</h3>
       <p>
-        With <code>--durable</code> (always on for the watcher and the webhook) a run is recorded in
-        <code>vigil.db</code>: its checkpoints, the exactly-once effects ledger, one review per head
-        across restarts, and the daily budget. A plain <code>vigil run</code> stays ephemeral so a demo
-        can be repeated. The checkpoints are written; a <code>vigil resume</code> that reads them is not
-        built.
-      </p>
-    </li>
-    <li>
-      <h3>48 settings are reserved</h3>
-      <p>
-        They are declared for features that are not built — a GitHub App identity, webhook rate limits,
-        multi-run leases, context beyond the diff and CI. Setting one changes nothing, and a test fails
-        if one is wired or added without the reserved list changing with it.
+        So a demo can be repeated. With <code>--durable</code> — always on for the watcher and the webhook —
+        a run holds a lease and records its checkpoints and every write in <code>vigil.db</code>; a crash is
+        recovered with <code>vigil resume</code>: the same trace continues, the budget is restored, and no
+        write is repeated (an in-doubt one is reconciled with the forge).
       </p>
     </li>
   </ul>

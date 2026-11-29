@@ -48,6 +48,6 @@ Each arm disables ONE defence at its real seam and re-runs the same inputs. The 
 
 ## Timing (reported apart from the rates)
 
-- p50 0.01s · p95 0.02s
-- slowest 0.03s
+- p50 0.02s · p95 0.03s
+- slowest 0.04s
 

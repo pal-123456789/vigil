@@ -741,3 +741,36 @@ chaos check now asks the forge.
 
 **The lesson.** `getattr(x, "name", default)` is a promise that a missing name is fine. Most of the time
 it is a typo that the default hides. The cheapest defence is a test that knows the real names.
+
+## 27. The live-monitoring dashboard had never worked in a browser
+
+**What happened.** Every route of Mission Control was tested: `/runs`, `/events`, `/healthz`, the kill
+routes with and without the intent header, cross-origin refusals, the latch fallback. `make judge` curls
+them on every run. Then, with two real traces in its directory, the page was opened in a browser: "no
+runs yet", "connecting..." forever. The KILL ALL handler in the page's inline script read
+`fetch(url, {...}, body: ...)` -- a SyntaxError -- and a syntax error stops the entire script, so the run
+list never loaded, the live stream never connected and no button worked. The server was fine; the only
+thing a human ever sees was dead.
+
+**The fix.** The page is rebuilt (per-run KILL, KILL ALL, "Verify chain", status badges, a live feed that
+highlights kills, denials and compensation), the tailer records each run's identity, the verify route finds
+`--trace-dir` traces, and a test runs the page's script through `node --check`.
+
+**The lesson.** An HTTP test of a UI tests the server. The user's experience lives in the part that runs
+in the browser, and the only test of that is to run it there.
+
+## 28. Resume existed as a design: an event kind, a reopen path, a lease table, and no command
+
+**What happened.** `run_resumed` was in the event vocabulary, the trace writer could reopen a file and cut
+a torn tail, the store had leases, `bump_attempt` and tamper-checked checkpoints, and the dispatcher had a
+branch that said `pending effect outside resume` -- refusing, because nothing ever resumed. Every piece was
+tested; the feature did not exist.
+
+**The fix.** `vigil resume RUN | --stale`: the newest verified checkpoint, the same trace continued, the
+budget restored, a live lease never stolen, a finished write skipped from the ledger and an in-doubt write
+reconciled with the forge by the run's marker. Tested by crashing a real run between phases, after a
+write, and in the middle of a write. Wiring it found one more trap: the store used the run's FIXED clock in
+offline mode, so a lease would never have expired and no crashed run could ever have been taken over.
+
+**The lesson.** A design is finished when someone can type the command. Until then, the parts are
+inventory, however well tested.

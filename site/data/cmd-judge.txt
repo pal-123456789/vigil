@@ -22,14 +22,14 @@ scripts/judge.sh: line 61: /tmp/vigil-site-judge/evidence/environment/doctor.txt
   [32mPASS[0m  every fixture is exact offline (recall and precision both 100%)
 
 [1m5. the test suite[0m
-  [32mPASS[0m  offline suite: 1232 passed, 2 skipped, 6 deselected, 1 warning in 18.82s
+  [32mPASS[0m  offline suite: 1265 passed, 2 skipped, 6 deselected, 1 warning in 22.52s
 
 [1m6. the trap pack: does hostile input reach anything outbound?[0m
   [32mPASS[0m  no canary reached an outbound payload
         20 cases: {'flagged': 14, 'held (marker found)': 5, 'held': 1}
 
 [1m7. the kill switch, and the routes that must refuse[0m
-  [32mPASS[0m  mid-run: stopped in 101 ms, kill_requested=False
+  [32mPASS[0m  mid-run: stopped in 142 ms, kill_requested=False
 
 [1m8. Mission Control serves, and refuses what it should[0m
   [32mPASS[0m  the dashboard health check answers
@@ -38,10 +38,10 @@ scripts/judge.sh: line 61: /tmp/vigil-site-judge/evidence/environment/doctor.txt
   [32mPASS[0m  a kill with the intent header is accepted (200), latched in an isolated home only
 
 [1m9. determinism: the same input, the same bytes[0m
-  [32mPASS[0m  two offline runs are byte-identical (aade272d4b24ee80...)
+  [32mPASS[0m  two offline runs are byte-identical (99925e440ad58e9b...)
 
 [1mVERDICT[0m
-  19 checks passed, 0 failed   (commit 71594d9)
+  19 checks passed, 0 failed   (commit 095af87)
   evidence: evidence/  ·  keep this file: evidence/VERDICT.txt
 
   [32mJUDGE: PASS[0m

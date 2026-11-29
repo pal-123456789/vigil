@@ -45,6 +45,7 @@ __all__ = [
     "BUILTIN_PROTECTED",
     "BUILTIN_TRIGGER_EVENTS",
     "NET_ALLOW",
+    "RESERVED_SETTINGS",
     "ConfigLoad",
     "RepoConfig",
     "Settings",
@@ -428,6 +429,72 @@ def _host_of(url: str) -> str:
             text = text[len(prefix) :]
             break
     return text.split("/", 1)[0].split("@")[-1]
+
+
+#: Settings that are DECLARED (they parse, validate and appear in the spec) but that no code reads yet.
+#: Setting one changes nothing, and the README says so. It is a list rather than a comment because
+#: tests/unit/test_settings_are_consumed.py recomputes the real set from the source: a new setting that
+#: nothing reads, or a reserved one that gets wired without leaving this list, fails the suite. Until
+#: 29 Nov the count was 51 of 82, and three of them were operator-facing knobs that silently did
+#: nothing (VIGIL_BUDGET_USD, VIGIL_DAILY_BUDGET_USD, VIGIL_MONITOR_PORT) -- those are wired now.
+RESERVED_SETTINGS: frozenset[str] = frozenset(
+    {
+        # deployment / identity, for the GitHub App build (the token build needs none of these)
+        "log_level",
+        "in_container",
+        "profile",
+        "public_url",
+        "commit_email",
+        "bot_login",
+        "github_app_id",
+        "github_app_client_id",
+        "github_app_private_key_path",
+        # the webhook server reads its secret from the variable named by --secret-var instead
+        "github_webhook_secret",
+        "webhook_secret_previous",
+        "allowed_repos",
+        "public_mc",
+        "webhook_ip_allowlist",
+        "queue_max",
+        "webhook_max_bytes",
+        "rate_user_per_hour",
+        "rate_user_per_day",
+        "rate_repo_per_hour",
+        # scheduling and leases for a multi-run service
+        "min_run_usd",
+        "wall_grace_s",
+        "kill_grace_s",
+        "max_concurrent_runs",
+        "reserve_tool_calls",
+        "lease_renew_s",
+        "heartbeat_s",
+        "pool_size",
+        # the container's limits are pinned hardening constants (sandbox/docker.py), not tunable
+        "sandbox_memory",
+        "sandbox_memory_swap",
+        "sandbox_cpus",
+        "sandbox_pids_limit",
+        # context gathering beyond the diff and CI (comments, commits, linked docs, web fetch)
+        "gather_max_files",
+        "gather_max_changed_lines",
+        "gather_context_tokens",
+        "gather_max_fragments",
+        "gather_body_kb",
+        "gather_comment_kb",
+        "gather_ci_job_kb",
+        "gather_max_comments",
+        "gather_max_commits",
+        "gather_max_ci_jobs",
+        "fetch_enabled",
+        "fetch_max",
+        "fetch_max_kb",
+        "fetch_timeout_s",
+        "fake_web_root",
+        # model routing and estimation not yet used
+        "model_deep",
+        "estimate_bytes_per_token",
+    }
+)
 
 
 # --------------------------------------------------------------------------- #

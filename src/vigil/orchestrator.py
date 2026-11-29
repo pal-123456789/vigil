@@ -587,6 +587,10 @@ class Orchestrator:
         if store is None or not hasattr(store, "set_status"):
             return
         try:
+            cost = self.ctx.budget.snapshot().cost_usd
+            if cost and callable(getattr(store, "add_spend", None)):
+                # Counted toward VIGIL_DAILY_BUDGET_USD, which a durable run checks before it starts.
+                store.add_spend(self.ctx.run_id, str(cost))
             trace = self.ctx.trace
             store.set_status(
                 self.ctx.run_id,

@@ -67,6 +67,15 @@ class RunAlreadyRecorded(VigilError):
         )
 
 
+class DailyBudgetExhausted(VigilError):
+    """Today's spend has reached VIGIL_DAILY_BUDGET_USD: no new run starts until tomorrow (UTC)."""
+
+    def __init__(self, cap: float) -> None:
+        super().__init__(
+            f"the daily budget of ${cap:.2f} is spent; no new run starts today (VIGIL_DAILY_BUDGET_USD)"
+        )
+
+
 def _forge_kind(forge: Any) -> str:
     """``github`` for a GitHub client (or a wrapper around one), else ``fake``."""
     inner = getattr(forge, "inner", forge)
@@ -97,14 +106,21 @@ def vigil_home(settings: Any) -> Path:
     to ``~/.vigil`` and VIGIL_HOME was ignored for the default trace directory and for the cassettes:
     an "isolated" run (the judge's, a test's) recorded into and replayed from the real home.
     """
-    for attr in ("home", "vigil_home"):
-        value = getattr(settings, attr, None)
-        if value:
-            return Path(value)
+    value = getattr(settings, "home", None)
+    if value:
+        return Path(value)
     import os
 
     env = os.environ.get("VIGIL_HOME")
     return Path(env) if env else Path.home() / ".vigil"
+
+
+def trace_dir_for(settings: Any) -> Path:
+    """Where traces go: ``VIGIL_TRACE_DIR`` (``Settings.trace_dir``), relative to the Vigil home unless
+    absolute. ``vigil monitor`` read ``settings.vigil_trace_dir`` (no such field) and ``build_run``
+    hard-coded ``home/traces``, so the variable was documented and ignored by both."""
+    configured = Path(getattr(settings, "trace_dir", None) or "traces")
+    return configured if configured.is_absolute() else vigil_home(settings) / configured
 
 
 def limits_from_settings(settings: Any) -> BudgetLimits:
@@ -119,7 +135,9 @@ def limits_from_settings(settings: Any) -> BudgetLimits:
         max_llm_calls=int(get("max_llm_calls", 40)),
         max_tokens_in=int(get("max_tokens_in", 500_000)),
         max_tokens_out=int(get("max_tokens_out", 60_000)),
-        max_cost_usd=float(get("max_cost_usd", 0.50)),
+        # `budget_usd` is the Settings field (VIGIL_BUDGET_USD). This read `max_cost_usd`, which Settings
+        # does not declare, so the run's cost cap was the built-in $0.50 whatever the operator set.
+        max_cost_usd=float(get("max_cost_usd", None) or get("budget_usd", 0.50)),
         max_wall_s=float(get("max_wall_s", 600.0)),
         max_sandbox_s=float(get("max_sandbox_s", 300.0)),
         max_comments=int(get("max_comments", 25)),
@@ -230,7 +248,7 @@ def build_run(
     budget = Budget.from_limits(limits_from_settings(settings))
 
     home = vigil_home(settings)
-    path = Path(trace_path) if trace_path is not None else home / "traces" / f"{rid}.jsonl"
+    path = Path(trace_path) if trace_path is not None else trace_dir_for(settings) / f"{rid}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
 
     # Durable mode: record the run BEFORE its trace is opened, so a head already on record is refused
@@ -256,6 +274,19 @@ def build_run(
             raise RunAlreadyRecorded(
                 rid, str(trigger.repo), int(trigger.pr), str(trigger.head_sha or "")
             ) from exc
+        # VIGIL_DAILY_BUDGET_USD: declared, documented, and read by nothing until 29 Nov. In durable mode
+        # the store knows today's spend, so the daily cap binds: a run is refused once it is reached, and
+        # a run that starts below it may spend at most what is left.
+        from decimal import Decimal
+
+        daily = Decimal(str(getattr(settings, "daily_budget_usd", 0) or 0))
+        if daily > 0:
+            remaining = daily - store.spend_today()
+            if remaining <= 0:
+                store.set_status(rid, "failed", "daily_budget_exhausted")
+                store.close()
+                raise DailyBudgetExhausted(float(daily))
+            budget.tighten({"max_cost_usd": float(remaining)})
 
     from vigil.security.redact import Redactor
 
@@ -350,4 +381,13 @@ def build_run(
     )
 
 
-__all__ = ["MODES", "RunAlreadyRecorded", "WiredRun", "build_run", "limits_from_settings", "vigil_home"]
+__all__ = [
+    "MODES",
+    "DailyBudgetExhausted",
+    "RunAlreadyRecorded",
+    "WiredRun",
+    "build_run",
+    "limits_from_settings",
+    "trace_dir_for",
+    "vigil_home",
+]

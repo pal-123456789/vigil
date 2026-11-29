@@ -677,7 +677,9 @@ def clear_latch_cmd() -> None:
 
 @app.command()
 def monitor(
-    port: Annotated[int, typer.Option(help="port to bind on loopback")] = 8700,
+    port: Annotated[
+        int | None, typer.Option(help="port to bind on loopback (default VIGIL_MONITOR_PORT, 8700)")
+    ] = None,
     traces: Annotated[Path | None, typer.Option(help="directory to serve traces from")] = None,
 ) -> None:
     """Serve Mission Control: the live view, and the kill routes."""
@@ -693,7 +695,11 @@ def monitor(
     cancels = CancelRegistry()
     manager = RunManager(cancels)
     bus = EventBus()
-    trace_dir = traces or Path(getattr(settings, "vigil_trace_dir", None) or home / "traces")
+    from vigil.runs import trace_dir_for
+
+    trace_dir = traces or trace_dir_for(settings)
+    # VIGIL_MONITOR_PORT was declared and never read: the option's default was a literal 8700.
+    port = int(port if port is not None else getattr(settings, "monitor_port", 8700) or 8700)
     typer.echo(f"Mission Control on http://127.0.0.1:{port}  (traces: {trace_dir})")
     serve(host="127.0.0.1", port=port, bus=bus, manager=manager, traces_dir=trace_dir, home=home)
 

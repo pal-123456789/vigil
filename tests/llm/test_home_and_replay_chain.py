@@ -33,6 +33,24 @@ def test_a_run_writes_under_VIGIL_HOME(tmp_path: Path) -> None:
     assert wired.trace_path.is_relative_to(home), wired.trace_path
 
 
+def test_VIGIL_TRACE_DIR_is_honoured_relative_to_home_or_absolute(tmp_path: Path) -> None:
+    from vigil.runs import trace_dir_for
+
+    home = tmp_path / "h"
+    assert trace_dir_for(load_settings({"VIGIL_HOME": str(home)})) == home / "traces"
+    assert (
+        trace_dir_for(load_settings({"VIGIL_HOME": str(home), "VIGIL_TRACE_DIR": "audit"})) == home / "audit"
+    )
+    absolute = tmp_path / "elsewhere"
+    fx = load_fixture("fx01")
+    wired = build_run(
+        settings=load_settings({"VIGIL_HOME": str(home), "VIGIL_TRACE_DIR": str(absolute)}),
+        trigger=Trigger(kind="eval", repo=fx.repo, pr=fx.pr, head_sha=fx.head_sha, mode="offline"),
+        deps=ToolDeps(forge=FixtureForge(fx)),
+    )
+    assert wired.trace_path.parent == absolute, wired.trace_path
+
+
 def _seed_personal_store(home: Path) -> None:
     """One valid recording under an unrelated key: what a single live run leaves behind."""
     store = home / "cassettes"

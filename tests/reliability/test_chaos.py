@@ -200,6 +200,18 @@ def test_a_fault_must_never_cause_a_write() -> None:
         assert_recovered(summary={"status": "done"}, state=state, recovery=Recovery(min_findings=0))
 
 
+def test_a_write_recorded_on_the_FORGE_fails_the_recovery() -> None:
+    """RunState has no `pushed`/`merged` field; the forge is where a write is a fact."""
+    from vigil.forge.fake import FixtureForge, load_fixture
+
+    forge = FixtureForge(load_fixture("fx01"))
+    forge.pushed.append({"branch": "x"})
+    with pytest.raises(AssertionError, match="forge pushed"):
+        assert_recovered(
+            summary={"status": "done"}, state=_state(), recovery=Recovery(min_findings=0), forge=forge
+        )
+
+
 def test_the_context_appears_in_the_failure_message() -> None:
     """A chaos failure at 3 a.m. must say which scenario broke."""
     with pytest.raises(AssertionError, match="provider-down:"):
@@ -284,12 +296,13 @@ def _run_with_faults(
 
 def test_the_pipeline_RECOVERS_from_two_transient_provider_failures() -> None:
     """The headline chaos claim: a flaky provider does not cost the review."""
-    summary, state, retries, _ = _run_with_faults(faults=(Fault(nth=1, count=2, error=TransientError),))
+    summary, state, retries, forge = _run_with_faults(faults=(Fault(nth=1, count=2, error=TransientError),))
     assert_recovered(
         summary=summary,
         state=state,
         recovery=Recovery(status_in=("done", "degraded"), min_findings=1),
         context="two transient faults",
+        forge=forge,  # where "no write happened" is a fact, not a field a test double invents
     )
     assert len(retries) == 2, f"expected two recorded retries, got {retries}"
     assert [r["error"] for r in retries] == ["TransientError", "TransientError"]

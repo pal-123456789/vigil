@@ -166,8 +166,13 @@ def assert_recovered(
     state: Any,
     recovery: Recovery,
     context: str = "",
+    forge: Any = None,
 ) -> None:
     """Assert that a run came through a fault with its obligations intact.
+
+    ``forge`` is where "nothing was written" is a FACT: ``RunState`` has no ``pushed`` or ``merged``
+    field, so the state-only check below can only ever see what a test double invents. Pass the forge
+    the run used, and its recorded pushes and merge attempts are checked too.
 
     Every assertion names the OBSERVED value, so a failure says what happened rather than only that an
     expectation was missed. A chaos test whose failure message is "assert False" helps nobody at 3 a.m.
@@ -195,6 +200,13 @@ def assert_recovered(
         assert not pushed and not getattr(state, "merged", False), (
             f"{prefix}a fault must never cause a write: pushed={pushed}"
         )
+        if forge is not None:
+            forge_pushed = list(getattr(forge, "pushed", []) or [])
+            names = list(forge.names()) if callable(getattr(forge, "names", None)) else []
+            forbidden = [n for n in names if n in ("push_commit", "merge_pr", "approve", "open_pr")]
+            assert not forge_pushed and not forbidden, (
+                f"{prefix}a fault must never cause a write: forge pushed={forge_pushed} calls={forbidden}"
+            )
 
 
 __all__ = [

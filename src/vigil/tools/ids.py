@@ -20,8 +20,14 @@ WRITE_CAPABILITIES = frozenset({"WRITE_REMOTE", "WRITE_LOCAL"})
 
 
 def should_be_idempotent(spec: "ToolSpec", call: "ProposedCall") -> bool:
-    """True when the call must be recorded in the effects ledger before it runs."""
-    return spec.capability in WRITE_CAPABILITIES and not getattr(call, "compensation", False)
+    """True when the call must be recorded in the effects ledger before it runs.
+
+    Every write, compensations included. This used to exempt ``call.compensation`` -- a field
+    ``ProposedCall`` does not have, so the exemption never applied. Recording a compensation is the
+    right behaviour anyway: a withdrawn review is an effect, and the ledger is what proves it happened
+    exactly once (the dispatcher passes the compensation flag separately, for budget and phase).
+    """
+    return spec.capability in WRITE_CAPABILITIES
 
 
 def args_digest(args: Any) -> str:

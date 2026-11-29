@@ -94,14 +94,74 @@ class ShadowForge:
         )
         return None
 
-    # -- reads: delegated ------------------------------------------------------
-    def __getattr__(self, name: str) -> Any:
-        """Delegate everything not explicitly shadowed to the real forge.
+    # The other writes of the forge protocol. They were NOT intercepted: `__getattr__` delegated every
+    # name not defined above, so `upsert_check_run` (bound by build_run for the commit status),
+    # `add_labels`, `open_issue`, `request_reviewers` and `open_pr` reached the REAL forge in a mode
+    # documented as "writes nothing". Harmless against a fixture; a publish against GitHub.
+    async def upsert_check_run(self, repo: str, sha: str, run: Any) -> str:
+        self.records.append(
+            ShadowRecord(
+                action="upsert_check_run",
+                target=f"{repo}@{str(sha)[:12]}",
+                detail=str(getattr(run, "state", "") or getattr(run, "status", "")),
+                payload={"description": str(getattr(run, "description", ""))},
+            )
+        )
+        return "SHADOW_CHECK"
 
-        `__getattr__` only fires for names not found on the instance, so every write above is
-        intercepted and every read falls through.
+    async def add_labels(self, repo: str, pr: int, labels: list[str]) -> None:
+        self.records.append(
+            ShadowRecord(action="add_labels", target=f"{repo}#{pr}", payload={"labels": list(labels)})
+        )
+
+    async def request_reviewers(self, repo: str, pr: int, users: list[str]) -> None:
+        self.records.append(
+            ShadowRecord(action="request_reviewers", target=f"{repo}#{pr}", payload={"users": list(users)})
+        )
+
+    async def open_issue(self, repo: str, title: str, body: str) -> int:
+        self.records.append(ShadowRecord(action="open_issue", target=repo, detail=title[:120]))
+        return 0
+
+    async def open_pr(self, repo: str, head: str, base: str, title: str, body: str) -> int:
+        self.records.append(ShadowRecord(action="open_pr", target=repo, detail=f"{head} -> {base}"))
+        return 0
+
+    def bind(self, cancel: Any) -> "ShadowForge":
+        """Bind the READS to the cancel token; the shadow itself stays the object a phase holds."""
+        binder = getattr(self.inner, "bind", None)
+        if callable(binder):
+            self.inner = binder(cancel)
+        return self
+
+    # -- reads: delegated, by NAME ---------------------------------------------
+    #: The only attributes that reach the real forge. Everything else fails closed (AttributeError),
+    #: so a write added to the forge protocol later cannot leak through a shadow run by default.
+    READS = frozenset(
+        {
+            "whoami",
+            "permission_of",
+            "get_pr",
+            "get_file",
+            "get_ci_logs",
+            "get_ci_state",
+            "get_ref_head",
+            "find_marker",
+            "find_pending_reviews",
+            "list_open_prs",
+            "fixture",
+        }
+    )
+
+    def __getattr__(self, name: str) -> Any:
+        """Delegate a READ to the real forge; refuse every other name.
+
+        `__getattr__` only fires for names not defined on this class, so the writes above are always
+        intercepted. The allowlist is what makes an UNKNOWN name safe: it is not delegated.
         """
-        return getattr(self.inner, name)
+        if name in ShadowForge.READS:
+            return getattr(self.inner, name)
+        raise AttributeError(f"ShadowForge does not delegate {name!r}: only reads reach the real forge")
 
     def summary(self) -> dict[str, Any]:
         """What would have been written, for the report and the trace."""

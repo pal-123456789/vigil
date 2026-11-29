@@ -89,7 +89,7 @@ def test_a_kill_after_staging_deletes_the_pending_review() -> None:
     discarded = _data(events, "review_discarded")
     assert discarded and discarded[-1]["reason"] == "cancelled", discarded
     writes = _data(events, "compensation_write")
-    assert writes == [{"route": "delete_pending_review", "target": "rev_1", "ok": True}], writes
+    assert writes == [{"route": "discard_review", "target": "rev_1", "ok": True}], writes
     run_end = _data(events, "run_end")[-1]
     assert run_end["review_state"] == "discarded", run_end
 

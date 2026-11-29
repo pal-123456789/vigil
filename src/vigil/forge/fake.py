@@ -188,6 +188,11 @@ class FixtureForge:
         self._rec("find_marker", repo=repo, pr=pr, marker=marker)
         return any(marker in str(c.get("body", "")) for c in self.fixture.comments)
 
+    async def find_pending_reviews(self, repo: str, pr: int, marker: str) -> list[str]:
+        """Ids of this bot's PENDING reviews whose body carries ``marker`` (the abort reconcile)."""
+        self._rec("find_pending_reviews", repo=repo, pr=pr, marker=marker)
+        return [str(r["id"]) for r in self.pending_reviews if marker and marker in str(r.get("body", ""))]
+
     # -- writes ----------------------------------------------------------------
     async def create_pending_review(self, draft: Any) -> Any:
         self._rec("create_pending_review", comments=len(getattr(draft, "comments", []) or []))
@@ -196,7 +201,9 @@ class FixtureForge:
         payload = {
             "id": rid,
             "comments": [c.model_dump(mode="json") for c in getattr(draft, "comments", []) or []],
-            "body": getattr(draft, "body", ""),
+            # `ReviewDraft` carries `summary_md`; reading `body` (which it does not have) stored "" and
+            # made every review invisible to a search by marker.
+            "body": str(getattr(draft, "summary_md", "") or getattr(draft, "body", "") or ""),
         }
         self.pending_reviews.append(payload)
         from vigil.models import ReviewHandle

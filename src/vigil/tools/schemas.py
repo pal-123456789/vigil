@@ -152,8 +152,26 @@ class SubmitReviewResult(BaseModel):
     comments: int = 0
 
 
+class DiscardReviewArgs(BaseModel):
+    """Withdraw a PENDING review this run staged. Only R-DISCARD can allow it, and only for its own."""
+
+    model_config = _FORBID
+
+    review_id: str = Field(min_length=1, max_length=64)
+    reason: str = Field(default="", max_length=64)
+
+
+class DiscardReviewResult(BaseModel):
+    model_config = _FORBID
+
+    review_id: str
+    discarded: bool = True
+
+
 __all__ = [
     "SHA_RE",
+    "DiscardReviewArgs",
+    "DiscardReviewResult",
     "EmptyResult",
     "GetCIStateArgs",
     "GetCIStateResult",

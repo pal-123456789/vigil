@@ -135,6 +135,9 @@ class RunContext:
         #: Repeat keys (``policy.engine.repeat_key``) of the calls the policy engine denied in this
         #: run. The dispatcher appends; ``policy_context`` hands them to R-REPEAT.
         self.denied_calls: list[str] = []
+        #: WRITE tools a kill cancelled while their request was in flight: the forge may or may not
+        #: have acted. The abort path reconciles these (by marker) instead of assuming nothing happened.
+        self.uncertain_writes: list[str] = []
 
     def note_effect(self, tool: str, **data: Any) -> None:
         """Remember an external effect the moment the forge confirms it.
@@ -307,10 +310,25 @@ class RunContext:
             max_comments=self.comment_cap(),
             # R-REPEAT (row 9) reads these. Nothing supplied them before, so the rule could not fire.
             denied_digests=list(self.denied_calls),
+            # R-DISCARD (row 3) reads these: the run's own staged reviews, from the state AND from the
+            # stage tool's write-ahead notes (a kill during the stage call never reaches the state).
+            own_review_ids=self.own_review_ids(),
             # R-EXEC-NOSANDBOX (row 12) reads this. It used to default to "docker" whether or not a
             # container existed; it is now the kind of the sandbox actually attached, or "none".
             sandbox_kind=self._sandbox_kind(),
         )
+
+    def own_review_ids(self) -> list[str]:
+        """Every review id this run staged, in order, once each."""
+        ids: list[str] = []
+        current = getattr(self.state.review, "review_id", "") if self.state.review is not None else ""
+        if current:
+            ids.append(str(current))
+        for effect in self.effects:
+            rid = str(effect.get("review_id") or "")
+            if effect.get("tool") == "stage_review" and rid and rid not in ids:
+                ids.append(rid)
+        return ids
 
     def _sandbox_kind(self) -> str:
         """The attached sandbox's ``caps().kind``, or ``"none"`` when there is none or it cannot say."""

@@ -90,36 +90,34 @@ class SummarizePhase(BasePhase):
         return bool(live and str(live) != pr.head.sha)
 
     async def _discard(self, ctx: "RunContext", handle: object) -> None:
-        """Best-effort cleanup of the pending review. Never raises."""
-        forge = getattr(ctx.deps, "forge", None)
-        discard = getattr(forge, "delete_pending_review", None)
-        if not callable(discard):
-            return
+        """Withdraw the stale pending review through the ``discard_review`` tool. Never raises.
+
+        Through the dispatcher, like every other write, so R-DISCARD decides it (this run's own review
+        only) and the trace records it as a tool call. It used to call the forge directly.
+        """
+        rid = str(getattr(handle, "review_id", ""))
+        error = ""
         try:
-            await discard(handle)
-            ctx.record(
-                "compensation_write",
-                {
-                    "route": "delete_pending_review",
-                    "target": str(getattr(handle, "review_id", "")),
-                    "ok": True,
-                },
+            call = ctx.new_call(
+                "discard_review",
+                {"review_id": rid, "reason": "head_moved"},
+                rationale="the head moved: a review of the old revision must not be submitted",
             )
+            out = await ctx.dispatch(call)
+            if out.status != "ok":
+                error = str(out.reason or out.rule_id or out.status)
         except Exception as exc:  # noqa: BLE001 - compensation is best effort
-            ctx.record(
-                "compensation_write",
-                {
-                    "route": "delete_pending_review",
-                    "target": str(getattr(handle, "review_id", "")),
-                    "ok": False,
-                    "error": type(exc).__name__,
-                },
-            )
+            error = type(exc).__name__
+        data: dict[str, object] = {"route": "discard_review", "target": rid, "ok": not error}
+        if error:
+            data["error"] = error
+            ctx.reasons("review_left_pending")
+        ctx.record("compensation_write", data)
 
     @staticmethod
     def _body(ctx: "RunContext") -> str:
         """The review body, rebuilt from the findings so it always matches what was kept."""
-        from vigil.review.compose import summary_markdown
+        from vigil.review.compose import run_marker, summary_markdown
 
         state = ctx.state
         return summary_markdown(
@@ -128,7 +126,7 @@ class SummarizePhase(BasePhase):
             verified=bool(state.verify_done),
             degraded=list(state.degraded_caps),
             budget_usd=float(getattr(ctx.budget, "cost_usd", 0.0)),
-            marker=f"<!-- vigil:run={ctx.run_id} -->",
+            marker=run_marker(ctx.run_id),
         )
 
 

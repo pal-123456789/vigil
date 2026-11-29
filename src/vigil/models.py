@@ -713,6 +713,8 @@ class PolicyContext(BaseModel):
     facts: PolicyFacts = Field(default_factory=PolicyFacts)
     inflight: dict[str, str] = {}  # call_id -> tool, from InflightRegistry.snapshot()
     denied_digests: list[str] = []  # args digests denied so far (repeat-deny guard)
+    #: The reviews THIS run staged. R-DISCARD (row 3) allows a withdrawal only of one of these.
+    own_review_ids: list[str] = []
     #: The shas a call's `sha` argument may name. R-TARGET (row 6) compares against these; without
     #: them the rule denies every sha-bearing tool, because an absent fact cannot match.
     base_sha: str = ""

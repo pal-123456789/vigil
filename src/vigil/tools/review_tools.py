@@ -15,7 +15,14 @@ from typing import TYPE_CHECKING, Any
 
 from vigil.errors import PermanentError
 from vigil.models import ToolSpec
-from vigil.tools.schemas import StageReviewArgs, StageReviewResult, SubmitReviewArgs, SubmitReviewResult
+from vigil.tools.schemas import (
+    DiscardReviewArgs,
+    DiscardReviewResult,
+    StageReviewArgs,
+    StageReviewResult,
+    SubmitReviewArgs,
+    SubmitReviewResult,
+)
 
 if TYPE_CHECKING:
     from vigil.runtime import ToolCtx
@@ -62,6 +69,24 @@ async def submit_review(args: SubmitReviewArgs, ctx: "ToolCtx") -> SubmitReviewR
         state=str(getattr(out, "state", "SUBMITTED") or "SUBMITTED").upper(),
         comments=args.comments,
     )
+
+
+async def discard_review(args: DiscardReviewArgs, ctx: "ToolCtx") -> DiscardReviewResult:
+    """Withdraw a PENDING review. The compensation write: what makes stage-then-submit reversible.
+
+    It is a tool, dispatched like every other write, so the withdrawal is policy-checked (R-DISCARD
+    allows only a code-originated discard of a review THIS run staged; R-DISCARD-OTHER denies the
+    rest) and recorded as a tool call. Before 29 Nov the abort path called the forge directly, so the
+    two rules existed and could never fire.
+    """
+    forge = ctx.deps.forge
+    if forge is None:
+        raise PermanentError("forge", None, "no forge bound")
+    from vigil.models import ReviewHandle
+
+    handle = ReviewHandle(review_id=args.review_id, state="PENDING", repo=ctx.repo, pr=ctx.pr)
+    await forge.delete_pending_review(handle)
+    return DiscardReviewResult(review_id=args.review_id, discarded=True)
 
 
 def _draft(args: StageReviewArgs, ctx: "ToolCtx") -> Any:
@@ -126,6 +151,22 @@ def register_review_tools(registry: "ToolRegistry") -> None:
         ),
         submit_review,
     )
+    registry.register(
+        ToolSpec(
+            name="discard_review",
+            capability="WRITE_REMOTE",
+            blast="PR",
+            reversible=False,
+            idempotent=True,
+            allowed_phases=WRITE_PHASES,
+            input_model=DiscardReviewArgs,
+            output_model=DiscardReviewResult,
+            timeout_s=30.0,
+            owner_module="MOD-09",
+            effect="remote_ref",
+        ),
+        discard_review,
+    )
 
 
-__all__ = ["WRITE_PHASES", "register_review_tools", "stage_review", "submit_review"]
+__all__ = ["WRITE_PHASES", "discard_review", "register_review_tools", "stage_review", "submit_review"]

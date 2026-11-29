@@ -40,7 +40,7 @@ class ActPhase(BasePhase):
             return self.escalate("nothing_to_review")
 
         # ---- 1. compose ------------------------------------------------------
-        from vigil.review.compose import build_review
+        from vigil.review.compose import build_review, run_marker
         from vigil.verify.grounding import changed_lines_for, line_texts_for, verify_findings
 
         index = self._index(ctx)
@@ -61,7 +61,7 @@ class ActPhase(BasePhase):
             verified=bool(state.verify_done),
             degraded=list(state.degraded_caps),
             budget_usd=float(getattr(ctx.budget, "cost_usd", 0.0)),
-            marker=f"<!-- vigil:run={ctx.run_id} -->",
+            marker=run_marker(ctx.run_id),
             # The same number the policy engine checks the staged review against (R-REVIEW-SIZE),
             # so composing within it can never be denied for size.
             max_comments=ctx.comment_cap(),

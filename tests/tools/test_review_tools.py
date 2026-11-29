@@ -304,7 +304,8 @@ def _registry() -> ToolRegistry:
 
 def test_both_tools_are_registered_as_remote_writes() -> None:
     registry = _registry()
-    assert registry.names() == ["stage_review", "submit_review"]
+    # discard_review (29 Nov) is the compensation write that makes stage-then-submit reversible.
+    assert registry.names() == ["discard_review", "stage_review", "submit_review"]
     for name in registry.names():
         spec = registry.get(name).spec  # type: ignore[union-attr]
         assert spec.capability == "WRITE_REMOTE"
@@ -313,6 +314,8 @@ def test_both_tools_are_registered_as_remote_writes() -> None:
         assert spec.owner_module == "MOD-09"
     assert registry.get("stage_review").spec.effect == "remote_marker"  # type: ignore[union-attr]
     assert registry.get("submit_review").spec.effect == "remote_ref"  # type: ignore[union-attr]
+    assert registry.get("discard_review").spec.effect == "remote_ref"  # type: ignore[union-attr]
+    assert registry.get("discard_review").spec.reversible is False  # type: ignore[union-attr]
 
 
 def test_the_handlers_and_models_are_the_ones_in_this_module() -> None:

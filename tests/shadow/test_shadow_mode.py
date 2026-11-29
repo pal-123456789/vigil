@@ -38,8 +38,8 @@ class _Inner:
         self.pushed += 1
         return "REAL"
 
-    async def get_pull_request(self, repo: str, pr: int) -> object:
-        return {"repo": repo, "pr": pr}  # a read, which must fall through
+    async def get_pr(self, repo: str, pr: int) -> object:
+        return {"repo": repo, "pr": pr}  # a read of the forge protocol, which must fall through
 
 
 def _draft(comments: int = 2) -> object:
@@ -103,8 +103,12 @@ async def test_every_write_is_recorded_so_the_dry_run_is_complete() -> None:
 async def test_reads_still_fall_through_to_the_real_forge() -> None:
     """A shadow run that could not read would render an inaccurate review, which defeats the point."""
     shadow = ShadowForge(_Inner())
-    got = await shadow.get_pull_request("fake/fx03", 3)
+    got = await shadow.get_pr("fake/fx03", 3)
     assert got == {"repo": "fake/fx03", "pr": 3}
+    # Only the protocol's READS are delegated; a name outside the allowlist is refused, not forwarded,
+    # so a write added to a forge later cannot leak through a shadow run by default.
+    with pytest.raises(AttributeError):
+        _ = shadow.post_anything
 
 
 @pytest.mark.asyncio

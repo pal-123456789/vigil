@@ -34,6 +34,15 @@ SEVERITY_BADGE = {
 }
 
 
+def run_marker(run_id: str) -> str:
+    """The hidden marker every review body carries: how a run finds its own review on the forge.
+
+    One definition, used by ACT and SUMMARIZE when composing and by the abort path when it reconciles
+    a stage call a kill cancelled in flight. Two spellings would make the search miss.
+    """
+    return f"<!-- vigil:run={run_id} -->"
+
+
 def _sort_key(f: "Finding") -> tuple[int, str, int]:
     return (SEVERITY_ORDER.get(str(f.severity), 9), f.path, int(f.line or 0))
 
@@ -194,5 +203,6 @@ __all__ = [
     "SEVERITY_ORDER",
     "build_review",
     "comment_body",
+    "run_marker",
     "summary_markdown",
 ]

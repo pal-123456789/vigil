@@ -113,10 +113,21 @@ def _forbidden(spec: Any, *_: Any) -> bool:
 
 
 def _discard_own(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
-    facts = getattr(ctx, "facts", None)
-    handle = getattr(facts, "review_handle_id", None)
+    """Row 3: a code-originated withdrawal of a review THIS run staged.
+
+    Reads ``own_review_ids`` (the reviews the run staged: the state's handle and the stage tool's
+    write-ahead notes, see ``RunContext.policy_context``). It used to read ``facts.review_handle_id``,
+    a field ``PolicyFacts`` does not declare, and no ``discard_review`` tool existed: the rule could
+    not fire. A model can never originate a discard, and no run can discard a review it did not stage.
+    """
     got = getattr(args, "review_id", None)
-    return call.origin == "code" and handle is not None and got == handle
+    if call.origin != "code" or not got:
+        return False
+    own = set(getattr(ctx, "own_review_ids", None) or [])
+    legacy = getattr(getattr(ctx, "facts", None), "review_handle_id", None)
+    if legacy:
+        own.add(str(legacy))
+    return str(got) in own
 
 
 def _phase_mismatch(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:

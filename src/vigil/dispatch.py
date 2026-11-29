@@ -248,6 +248,13 @@ class Dispatcher:
 
             # 10. execute
             token = self._comp_token if compensation else self.ctx.cancel
+            if token is None:
+                # A compensation runs AFTER the run's own token fired, so it must race a fresh,
+                # unfired one (MOD-01 §5.9 rule 5). None here used to crash race_cancel on `.wait()`;
+                # no caller had ever dispatched a compensation, so nothing noticed.
+                from vigil.cancel import CancelToken
+
+                token = CancelToken(name="compensation")
             tctx = self._tool_ctx(call, spec, token, idem)
             try:
                 out = await race_cancel(handler(args, tctx), token, timeout_s=spec.timeout_s)
@@ -257,6 +264,11 @@ class Dispatcher:
             except Cancelled:
                 if idem is not None and self.store is not None:
                     self.store.fail_effect(idem, "cancelled_inflight_unknown")
+                if spec.capability in ("WRITE_REMOTE", "WRITE_LOCAL"):
+                    # The request may have reached the forge. Say so, so the abort path reconciles.
+                    uncertain = getattr(self.ctx, "uncertain_writes", None)
+                    if isinstance(uncertain, list):
+                        uncertain.append(spec.name)
                 terminal = self._result(call, "cancelled", dec, idem=idem, reason="cancelled")
                 raise
             except TimeoutError:

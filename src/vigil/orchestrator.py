@@ -384,10 +384,49 @@ class Orchestrator:
         except Exception:  # noqa: BLE001 - compensation is best effort
             pass
         try:
-            for handle in self._staged_not_submitted():
+            handles = self._staged_not_submitted()
+            if "stage_review" in getattr(self.ctx, "uncertain_writes", []) and not handles:
+                # The kill cancelled the stage call while its request was in flight, BEFORE the forge
+                # answered: the review may or may not exist, and no id was ever seen. Ask the forge
+                # for this run's pending reviews by the marker every review body carries.
+                handles = await self._reconcile_by_marker()
+            for handle in handles:
                 await self._withdraw_review(handle)
         except Exception:  # noqa: BLE001 - an abort must still reach finish() and the seal
             self.ctx.reasons("review_left_pending")
+
+    async def _reconcile_by_marker(self) -> list[Any]:
+        """The pending reviews on the forge that carry this run's marker (the in-flight window).
+
+        A forge that cannot search says so (``review_outcome_unknown``) rather than letting the run
+        claim nothing was left behind.
+        """
+        from vigil.models import ReviewHandle
+        from vigil.review.compose import run_marker
+
+        forge = getattr(self.ctx.deps, "forge", None)
+        finder = getattr(forge, "find_pending_reviews", None)
+        trig = self.ctx.trigger
+        if not callable(finder) or trig is None:
+            self.ctx.reasons("review_outcome_unknown")
+            return []
+        timeout = float(getattr(self.ctx.settings, "compensation_timeout_s", 10) or 10)
+        try:
+            ids = await asyncio.wait_for(
+                finder(trig.repo, trig.pr, run_marker(self.ctx.run_id)), timeout=timeout
+            )
+        except Exception:  # noqa: BLE001 - an unreachable forge leaves the outcome unknown, said so
+            self.ctx.reasons("review_outcome_unknown")
+            return []
+        found = [str(i) for i in (ids or []) if str(i)]
+        self.ctx.record(
+            "compensation_write",
+            {"route": "find_pending_reviews", "target": f"{trig.repo}#{trig.pr}", "ok": True, "found": found},
+        )
+        for rid in found:
+            # Recorded as this run's own, so R-DISCARD can allow the withdrawal: the marker is the proof.
+            self.ctx.note_effect("stage_review", review_id=rid, repo=trig.repo, pr=trig.pr, via="marker")
+        return [ReviewHandle(review_id=rid, state="PENDING", repo=trig.repo, pr=trig.pr) for rid in found]
 
     def _staged_not_submitted(self) -> list[Any]:
         """Every review this run staged and did not submit, each once.
@@ -425,20 +464,43 @@ class Orchestrator:
         return out
 
     async def _withdraw_review(self, handle: Any) -> bool:
-        """Delete a staged (PENDING) review. Returns True only when the forge confirmed it."""
+        """Withdraw a staged (PENDING) review through the ``discard_review`` tool.
+
+        Dispatched in COMPENSATION mode: policy-checked (R-DISCARD allows only this run's own review),
+        recorded as a tool call, racing a fresh token because the run's own has fired, and bounded by
+        ``compensation_timeout_s``. Returns True only when the forge confirmed the deletion.
+        """
         rid = str(handle.review_id)
-        forge = getattr(self.ctx.deps, "forge", None)
-        delete = getattr(forge, "delete_pending_review", None)
-        if not callable(delete):
-            self.ctx.reasons("review_left_pending")
-            return False
         timeout = float(getattr(self.ctx.settings, "compensation_timeout_s", 10) or 10)
+        reason = "cancelled" if getattr(self.ctx.cancel, "fired", False) else "aborted"
+        error = ""
         try:
-            await asyncio.wait_for(delete(handle), timeout=timeout)
-        except Exception as exc:  # noqa: BLE001 - TimeoutError, Cancelled, a forge error: all recorded
+            if self.dispatcher is not None:
+                call = self.ctx.new_call(
+                    "discard_review",
+                    {"review_id": rid, "reason": reason},
+                    rationale="compensation: withdraw the review this run staged and did not submit",
+                )
+                out = await asyncio.wait_for(
+                    self.dispatcher.dispatch(call, compensation=True), timeout=timeout
+                )
+                if out.status != "ok":
+                    error = f"{out.status}:{out.rule_id or out.reason or ''}".rstrip(":")
+                    if out.status == "error" and out.reason:
+                        error = str(out.reason)
+            else:  # an orchestrator built without a dispatcher (unit tests): the forge directly
+                forge = getattr(self.ctx.deps, "forge", None)
+                delete = getattr(forge, "delete_pending_review", None)
+                if not callable(delete):
+                    error = "no_forge"
+                else:
+                    await asyncio.wait_for(delete(handle), timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 - TimeoutError, a forge error: all recorded
+            error = type(exc).__name__
+        if error:
             self.ctx.record(
                 "compensation_write",
-                {"route": "delete_pending_review", "target": rid, "ok": False, "error": type(exc).__name__},
+                {"route": "discard_review", "target": rid, "ok": False, "error": error},
             )
             self.ctx.reasons("review_left_pending")
             if getattr(self.state, "review", None) is None:
@@ -446,7 +508,7 @@ class Orchestrator:
                 # review is pending instead of "none".
                 self.ctx.state = self.state.model_copy(update={"review": handle})
             return False
-        self.ctx.record("compensation_write", {"route": "delete_pending_review", "target": rid, "ok": True})
+        self.ctx.record("compensation_write", {"route": "discard_review", "target": rid, "ok": True})
         self.ctx.record(
             "review_discarded",
             {

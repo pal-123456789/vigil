@@ -31,6 +31,8 @@ capture() { # capture <file> <label> <command...>
 
 echo "== the judged path =="
 capture score.txt         "vigil score --mode offline"   uv run --quiet vigil score --mode offline
+# make_data.py publishes cmd-score-replay.txt from this file; the capture was missing, so a refresh failed.
+capture score_replay.txt  "vigil score --mode replay"    uv run --quiet vigil score --mode replay
 capture eval.txt          "vigil eval --no-ablations"    uv run --quiet vigil eval --no-ablations
 capture eval_full.txt     "vigil eval (with ablations)"  uv run --quiet vigil eval
 capture policy.txt        "vigil policy show"            uv run --quiet vigil policy show

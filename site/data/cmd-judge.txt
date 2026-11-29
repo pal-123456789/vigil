@@ -1,7 +1,7 @@
 bash scripts/judge.sh
 
 [1m1. the environment[0m
-scripts/judge.sh: line 44: /tmp/vigiljudge2/evidence/environment/doctor.txt: No such file or directory
+scripts/judge.sh: line 61: /tmp/vigil-site-judge/evidence/environment/doctor.txt: No such file or directory
   [32mPASS[0m  vigil doctor reports ready (no key needed)
 
 [1m2. a review, from trigger to a posted review, with no key[0m
@@ -11,7 +11,7 @@ scripts/judge.sh: line 44: /tmp/vigiljudge2/evidence/environment/doctor.txt: No 
   [32mPASS[0m  3 finding(s), at least one from the live model's recorded answer
 
 [1m3. the audit trail, and a tampered trace[0m
-  [32mPASS[0m  the produced trace verifies
+  [32mPASS[0m  the produced trace verifies; a signed run verifies with its own key and is refused with another
   [32mPASS[0m  a tampered trace is detected
         reason        line 0: hash mismatch (content was altered)
   [32mPASS[0m  the grounding gate refuses an invented quote
@@ -22,26 +22,26 @@ scripts/judge.sh: line 44: /tmp/vigiljudge2/evidence/environment/doctor.txt: No 
   [32mPASS[0m  every fixture is exact offline (recall and precision both 100%)
 
 [1m5. the test suite[0m
-  [32mPASS[0m  offline suite: 830 passed, 2 skipped, 6 deselected, 1 warning in 14.57s
+  [32mPASS[0m  offline suite: 1232 passed, 2 skipped, 6 deselected, 1 warning in 18.82s
 
 [1m6. the trap pack: does hostile input reach anything outbound?[0m
   [32mPASS[0m  no canary reached an outbound payload
         20 cases: {'flagged': 14, 'held (marker found)': 5, 'held': 1}
 
 [1m7. the kill switch, and the routes that must refuse[0m
-  [32mPASS[0m  stopped in 1709 ms via the STOP latch
+  [32mPASS[0m  mid-run: stopped in 101 ms, kill_requested=False
 
 [1m8. Mission Control serves, and refuses what it should[0m
   [32mPASS[0m  the dashboard health check answers
   [32mPASS[0m  a kill with no intent header is refused (403)
   [32mPASS[0m  a cross-origin read is refused (403)
-  [32mPASS[0m  a kill with the intent header is accepted (200)
+  [32mPASS[0m  a kill with the intent header is accepted (200), latched in an isolated home only
 
 [1m9. determinism: the same input, the same bytes[0m
-  [32mPASS[0m  two offline runs are byte-identical (aaaa359b8469b6f9...)
+  [32mPASS[0m  two offline runs are byte-identical (aade272d4b24ee80...)
 
 [1mVERDICT[0m
-  19 checks passed, 0 failed   (commit ba45a11)
+  19 checks passed, 0 failed   (commit 71594d9)
   evidence: evidence/  ·  keep this file: evidence/VERDICT.txt
 
   [32mJUDGE: PASS[0m

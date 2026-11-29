@@ -35,8 +35,10 @@
     <a href="#what">What it does</a>
     <a href="#gate">The gate</a>
     <a href="#tamper">Audit trail</a>
+    <a href="#kill">Kill switch</a>
     <a href="#corpus">Corpus</a>
     <a href="#playground">Live test</a>
+    <a href="#real">Real PRs</a>
     <a href="#numbers">Numbers</a>
     <a href="#check">Check it</a>
   </nav>
@@ -89,6 +91,10 @@
     <span aria-hidden="true">·</span>
     <a href="#tamper">read the audit trail</a>
     <span aria-hidden="true">·</span>
+    <a href="#kill">stop it mid-review</a>
+    <span aria-hidden="true">·</span>
+    <a href="https://github.com/pal-123456789/vigil/blob/main/docs/ARCHITECTURE.md">the architecture, in nine diagrams</a>
+    <span aria-hidden="true">·</span>
     <a href="#limits">what it does not do</a>
   </p>
 
@@ -137,18 +143,23 @@
     </li>
 
     <li class="step">
-      <div class="step-head"><span class="step-n">3</span><h3>Gather</h3><span class="step-seq">seq 7–21</span></div>
+      <div class="step-head"><span class="step-n">3</span><h3>Gather</h3><span class="step-seq">seq 7–22</span></div>
       <p>
-        Read the PR, the diff and CI; enforce size caps <em>before</em> analysis. In this run one
-        call was refused — <code>get_ci_state</code> named a sha the run had not pinned, and
-        <code>R-TARGET</code> denied it. The run continued and recorded the consequence,
-        <code>ci_state: "unknown"</code>, rather than guessing.
+        Read the PR, the diff and CI; apply <code>[paths] ignore</code> and the size caps
+        <em>before</em> analysis. The CI read is a sha-bearing call, so <code>R-TARGET</code> checks
+        the sha belongs to this run — and allows it: <code>ci_state: "success"</code>.
+      </p>
+      <p class="fineprint">
+        Until 29 Nov this step was shown here as a <em>denial</em>: the snapshot reached the run state
+        only after the CI read, so the policy engine had no head sha and refused every run's CI read.
+        It was presented as a run "recording the consequence"; it was a bug. The trace on this page is
+        regenerated from the fixed code.
       </p>
       <pre class="term" data-capture="denial" aria-label="policy decision and gather event"><code></code></pre>
     </li>
 
     <li class="step">
-      <div class="step-head"><span class="step-n">4</span><h3>Analyze</h3><span class="step-seq">seq 22–30</span></div>
+      <div class="step-head"><span class="step-n">4</span><h3>Analyze</h3><span class="step-seq">seq 23–31</span></div>
       <p>
         Four deterministic analyzers run first and are never skipped: <code>secrets</code>,
         <code>security</code>, <code>paths</code>, <code>size</code>. Only then are model
@@ -158,7 +169,7 @@
     </li>
 
     <li class="step">
-      <div class="step-head"><span class="step-n">5</span><h3>Verify</h3><span class="step-seq">seq 31–33</span></div>
+      <div class="step-head"><span class="step-n">5</span><h3>Verify</h3><span class="step-seq">seq 32–34</span></div>
       <p>
         Tests belong in a hardened container: network off, read-only, non-root. There was no
         sandbox bound for this run, so VERIFY exited <code>degraded</code> and the review says the
@@ -169,7 +180,7 @@
     </li>
 
     <li class="step">
-      <div class="step-head"><span class="step-n">6</span><h3>Act, then summarize</h3><span class="step-seq">seq 34–56</span></div>
+      <div class="step-head"><span class="step-n">6</span><h3>Act, then summarize</h3><span class="step-seq">seq 35–57</span></div>
       <p>
         One review, staged as <code>PENDING</code> and then submitted through the policy engine
         (<code>R-REVIEW</code> at rows 9.5–10, judged <em>before</em> the generic read-only
@@ -409,9 +420,9 @@
           missed it.
         </p>
         <p>It does not any more. Appending a fabricated event and recomputing its link now prints:</p>
-        <pre class="term term-short"><code>BROKEN   events 58
-first bad seq 56
-reason   event after the seal (seal at seq 56, last event at seq 57)
+        <pre class="term term-short"><code>BROKEN   events 59
+first bad seq 57
+reason   event after the seal (seal at seq 57, last event at seq 58)
 exit 1</code></pre>
         <p>
           The seal panel above runs the same three comparisons in this browser — position, declared count,
@@ -420,6 +431,91 @@ exit 1</code></pre>
         <p class="checkline"><span class="check-key">check it</span><code>node site/verify_chain.mjs</code></p>
       </article>
   </div>
+</section>
+
+<!-- ============================================================ KILL SWITCH -->
+<section id="kill" class="section">
+  <header class="section-head">
+    <p class="section-index">03 · STOP</p>
+    <h2>Press KILL at any moment. It stops — and takes back what it staged.</h2>
+    <p class="section-lede">
+      A kill switch that only stops is half of one. Vigil stages its review as <em>pending</em> (visible
+      to nobody but the bot) and submits it only at the end, so a kill anywhere in between can be
+      undone — and the undo is itself a policy-checked tool call, written to the same sealed trace.
+    </p>
+  </header>
+
+  <ul class="channels" aria-label="Four ways to stop a run">
+    <li>
+      <span class="ch-name">vigil kill</span>
+      <h3>From the terminal</h3>
+      <p>One run by id, or <code>--all</code>. Fires the run's cancel token directly when it is in this process; writes a kill file when it is not.</p>
+    </li>
+    <li>
+      <span class="ch-name">Mission Control</span>
+      <h3>From the dashboard</h3>
+      <p>Loopback only, same-origin, an intent header, and a token for anything not on loopback. Answers <code>202 requested</code> — never claims more than happened.</p>
+    </li>
+    <li>
+      <span class="ch-name">~/.vigil/STOP</span>
+      <h3>The latch</h3>
+      <p>No server, no port, no protocol. Every running review stops within 200 ms, and every later one stops at its first check until <code>vigil clear-latch</code>.</p>
+    </li>
+    <li>
+      <span class="ch-name">~/.vigil/kill/&lt;run&gt;</span>
+      <h3>One run, from anywhere</h3>
+      <p>A file another process can write. Polled every 200 ms, with the run id validated so it cannot escape the directory.</p>
+    </li>
+  </ul>
+
+  <div class="kill-grid" style="margin-top: clamp(1.4rem, 3vw, 2.2rem)">
+    <ol class="flow" aria-label="What happens after a kill">
+      <li>
+        <h3>Stage, pending</h3>
+        <p>ACT creates the review with <em>no event</em>. On GitHub that is a pending review: nobody else can see it.</p>
+      </li>
+      <li class="flow-stop">
+        <h3>KILL — even mid-request</h3>
+        <p>The stage call is raced against the token. If the forge answered, the review id was already noted <em>write-ahead</em>; if it had not, the run asks the forge for pending reviews carrying its hidden marker.</p>
+      </li>
+      <li>
+        <h3>Withdraw, through the policy engine</h3>
+        <p><code>discard_review</code> runs in compensation mode with a fresh token. <code>R-DISCARD</code> allows it only for a review <em>this run</em> staged, and only from code — never a human's review, never at a model's request.</p>
+      </li>
+      <li class="flow-done">
+        <h3>Say exactly what happened</h3>
+        <p>The run ends <code>aborted</code> — never <code>done</code> — with <code>review_state: discarded</code>, and seals. A withdrawal that fails is <code>review_left_pending</code>, never reported as success.</p>
+      </li>
+    </ol>
+
+    <div>
+      <pre class="term term-tall" aria-label="The tail of a real killed run's trace"><code>$ # fx03, replay mode, KILL fired the instant the forge accepted the staged review
+seq 37  policy_decision    stage_review    ALLOW  R-REVIEW
+seq 42  tool_call          stage_review    cancelled
+seq 45  cancelled
+seq 47  policy_decision    discard_review  ALLOW  R-DISCARD
+seq 49  tool_call          discard_review  ok
+seq 51  compensation_write discard_review  target rev_1  ok: true
+seq 52  review_discarded   rev_1           reason: cancelled
+seq 54  run_end            status: aborted  review_state: discarded
+seq 55  seal
+
+status: aborted · pending reviews left on the forge: 0 · submitted: 0
+verify: OK · 56 events · sealed</code></pre>
+      <ul class="outcomes">
+        <li><span class="o-key">reproduce</span><code>uv run pytest tests/reliability/test_compensation_paths.py tests/reliability/test_kill_withdraws_review.py</code></li>
+        <li><span class="o-key">in flight</span><code>test_an_in_flight_stage_is_reconciled_by_marker_and_withdrawn</code></li>
+        <li><span class="o-key">on GitHub</span><code>test_a_kill_after_staging_deletes_the_pending_review_on_github</code></li>
+      </ul>
+    </div>
+  </div>
+
+  <p class="limit-inline">
+    <span class="limit-key">limit</span>
+    If the forge itself is unreachable while the withdrawal runs, the review stays pending — invisible to
+    everyone but the bot — and the run says <code>review_left_pending</code> or
+    <code>review_outcome_unknown</code>. That is the one outcome a kill cannot rule out, and it is stated, not hidden.
+  </p>
 </section>
 
 <!-- ============================================================ CORPUS -->
@@ -504,6 +600,73 @@ exit 1</code></pre>
     This browser demo runs the deterministic detection rules only. It does not call an LLM, post a review,
     or upload your diff. The full Python pipeline is checked by <code>make judge</code>.
   </p>
+</section>
+
+<!-- ============================================================ REAL PULL REQUESTS -->
+<section id="real" class="section">
+  <header class="section-head">
+    <p class="section-index">04 · REAL</p>
+    <h2>Point it at a real pull request</h2>
+    <p class="section-lede">
+      Everything above runs on fixtures so a judge needs no network and no token. The same pipeline runs
+      against GitHub's REST API. Without a token, <strong>shadow mode</strong> reviews any public pull
+      request and writes nothing: it shows the review, the inline comments and the commit statuses it
+      <em>would</em> have posted.
+    </p>
+  </header>
+
+  <div class="real-grid">
+    <div>
+      <pre class="term" aria-label="A real run against psf/requests#7502"><code>$ uv run vigil run --repo psf/requests --pr 7502 \
+      --mode offline --shadow
+findings    0
+review      SHADOW_0 (SUBMITTED)
+degraded    llm, verify
+shadow      10 write(s) recorded, none performed
+
+| upsert_check_run      | psf/requests@be53ff13b12d | pending |
+| create_pending_review | psf/requests#7502         | 0 comment(s) |
+| submit_review         | SHADOW_0                  | body 445 chars |
+| upsert_check_run      | psf/requests@be53ff13b12d | success |
+
+status      done
+chain       ok
+sealed      yes</code></pre>
+      <p class="fineprint">
+        Run once on 29 Nov, unauthenticated, offline mode (no model). The diff, the CI state and
+        <code>.vigil.toml</code> were read from github.com — the config at the pull request's
+        <em>base</em> sha — and every write was intercepted. That run also exposed a real bug: the CI read
+        had been denied in every run, fixtures included. It is fixed; see section 01, step 3.
+      </p>
+    </div>
+    <div class="prose">
+      <h3 class="sub-head" style="margin-top:0">With a token, it posts one review</h3>
+      <ul class="badge-row" aria-label="What the GitHub forge can and cannot do">
+        <li class="b-ok">read PR + diff</li>
+        <li class="b-ok">read CI</li>
+        <li class="b-ok">pending review</li>
+        <li class="b-ok">submit COMMENT</li>
+        <li class="b-ok">delete own pending</li>
+        <li class="b-ok">commit status</li>
+        <li class="b-no">approve</li>
+        <li class="b-no">merge</li>
+        <li class="b-no">push</li>
+        <li class="b-no">open PR</li>
+      </ul>
+      <p>
+        Set <code>GITHUB_TOKEN</code> and drop <code>--shadow</code>. The review is created pending, submitted
+        as <code>COMMENT</code> — the only event the client can send — and refused if the head moved past
+        the revision it reviewed. A fork's head is looked up in the fork. Errors are classified once:
+        rate limits wait for GitHub's reset; a 4xx is final; a 5xx is retried.
+      </p>
+      <p>
+        Add <code>--durable</code> and the run is recorded in <code>vigil.db</code>: one review per head
+        across restarts, an exactly-once effects ledger, and <code>VIGIL_DAILY_BUDGET_USD</code>. The watcher
+        and the webhook server always run this way.
+      </p>
+      <pre class="term term-short"><code>uv run pytest tests/forge/test_github_forge.py   # 15 tests, an in-memory GitHub</code></pre>
+    </div>
+  </div>
 </section>
 
 <!-- ============================================================ NUMBERS -->
@@ -628,8 +791,10 @@ exit 1</code></pre>
       <h3>It cannot push</h3>
       <p>
         There is no <code>R-PUSH</code> rule, because there is nothing to refuse: the tool was never
-        written. The runtime registry holds six tools — four reads plus <code>stage_review</code> and
-        <code>submit_review</code>. A grep for a call site finds nothing.
+        written. The runtime registry holds seven tools — four reads plus <code>stage_review</code>,
+        <code>submit_review</code> and <code>discard_review</code>, the compensation a kill uses. The live
+        GitHub forge has <code>push_commit</code> and <code>open_pr</code> only to raise an error. A grep
+        for a call site finds nothing.
       </p>
       <pre class="term term-short"><code>grep -rnE '\.push_commit\(|\.merge_pr\(' src/vigil --include=*.py
 $ </code></pre>
@@ -747,11 +912,13 @@ $ </code></pre>
 
   <ul class="limits">
     <li>
-      <h3>The forge is a fixture</h3>
+      <h3>The judged path uses fixtures; real pull requests are a separate path</h3>
       <p>
-        The forge protocol is real and the calls are real, but no request leaves the machine, so
-        “it cannot push” is a statement about the code rather than about a live GitHub token's
-        permissions. There is no live GitHub connection anywhere in the judged path.
+        <code>make judge</code> and every number on this page run on the fourteen fixtures, so they need no
+        network and no token. The live GitHub forge is built and tested end to end against an in-memory
+        GitHub, and it has reviewed a real public pull request in shadow mode (<a href="#real">below</a>);
+        it has not posted a review to a real repository from this build, because that needs a token and
+        a repository that wants one.
       </p>
     </li>
     <li>
@@ -770,15 +937,26 @@ $ </code></pre>
       </p>
     </li>
     <li>
-      <h3>The watcher's dedupe is in-process</h3>
+      <h3>Durable state is opt-in, and there is no resume command yet</h3>
       <p>
-        The seen-set of <code>(repo, pr, head_sha)</code> is not persisted, so a restart re-reviews a
-        head the forge still lists. A ledger-backed seen-set would fix it and is not built.
+        With <code>--durable</code> (always on for the watcher and the webhook) a run is recorded in
+        <code>vigil.db</code>: its checkpoints, the exactly-once effects ledger, one review per head
+        across restarts, and the daily budget. A plain <code>vigil run</code> stays ephemeral so a demo
+        can be repeated. The checkpoints are written; a <code>vigil resume</code> that reads them is not
+        built.
+      </p>
+    </li>
+    <li>
+      <h3>48 settings are reserved</h3>
+      <p>
+        They are declared for features that are not built — a GitHub App identity, webhook rate limits,
+        multi-run leases, context beyond the diff and CI. Setting one changes nothing, and a test fails
+        if one is wired or added without the reserved list changing with it.
       </p>
     </li>
   </ul>
 
-  <h3 class="sub-head">Three things we noticed while building this page</h3>
+  <h3 class="sub-head">Three things we noticed while building this page — and fixed</h3>
   <p class="prose">
     These are observations from reading the trace and the source at this commit. They are listed
     because the alternative — leaving them out — would make the rest of the page worth less.
@@ -795,17 +973,18 @@ $ </code></pre>
       the fix.
     </li>
     <li>
-      <strong>Every model finding records <code>grounded: false</code>.</strong>
-      The two <code>L-MODEL</code> findings this run published both carry it, and no code path sets
-      it to true — the gate's decision is returned as its own verdict rather than written back onto
-      the finding. Analyzer findings carry <code>grounded: true</code>, because they are grounded by
-      construction. The field is therefore not usable as evidence that the gate ran.
+      <strong>Model findings used to record <code>grounded: false</code>. They now say <code>true</code>.</strong>
+      The gate's decision was returned as its own verdict and never written back onto the finding, so
+      the field could not be used as evidence that the gate ran. ANALYZE now marks every model finding the
+      gate kept — the two <code>L-MODEL</code> findings in this trace carry <code>grounded: true</code> —
+      and marks nothing when the gate is deliberately switched off for an ablation.
     </li>
     <li>
-      <strong><code>check_run</code> is written to the chain but is not in the declared
-      vocabulary.</strong> This trace contains eight of them, and the closed
-      <code>ChainedKind</code> list in <code>events.py</code> does not include the name. The writer
-      only refuses bus-only kinds, so it is accepted; the registry and the writer disagree.
+      <strong><code>check_run</code> used to be written to the chain without being declared.</strong>
+      This trace contains eight of them, and the closed <code>ChainedKind</code> list in
+      <code>events.py</code> lacked the name, so the registry and the writer disagreed. It is declared now,
+      with its required fields, and a test scans the source for every event kind written and fails on an
+      undeclared one.
     </li>
   </ol>
 

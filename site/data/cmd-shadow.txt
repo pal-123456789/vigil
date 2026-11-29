@@ -5,7 +5,7 @@ findings    3  (1 critical, 1 high, 1 low)
 review      SHADOW_0 (SUBMITTED)
 degraded    verify
   the tests were NOT run in a sandbox; the review says so
-shadow     2 write(s) recorded, none performed
+shadow     10 write(s) recorded, none performed
            /tmp/vigil-shadow/shadow/shadow.md
            /tmp/vigil-shadow/shadow/shadow.json
 
@@ -17,8 +17,16 @@ The review below was composed and validated exactly as in a real run. The forge 
 
 | action | target | detail |
 |---|---|---|
-| `create_pending_review` | fake/fx03#3 | 3 comment(s) |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | pending |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | pending |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | pending |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | pending |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | pending |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | pending |
+| `create_pending_review` | fake/fx03#3 | 2 comment(s) |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | pending |
 | `submit_review` | SHADOW_0 | body 637 chars |
+| `upsert_check_run` | fake/fx03@aaaaaaaaaaaa | success |
 
 ## The review body
 
@@ -31,6 +39,10 @@ The review below was composed and validated exactly as in a real run. The forge 
 - ⚠️ high **SQL built by string concatenation** — `src/app/users.py:12`
 - ℹ️ low **is_admin raises AttributeError on None or non-dict user** — `src/app/users.py:17`
 
+### Not attached to a line
+These findings are real but name a line that is not in the diff, so they are reported here rather than pinned to the wrong place:
+- **is_admin raises AttributeError on None or non-dict user** — `src/app/users.py:17`
+
 ### What was not checked
 - **verify**: the sandbox was unavailable, so the tests were NOT run
 - Cost of this run: $0.0000
@@ -40,7 +52,7 @@ The review below was composed and validated exactly as in a real run. The forge 
 <!-- vigil:run=r_86d12953dd4174b8 -->
 ```
 
-## The 3 inline comment(s)
+## The 2 inline comment(s)
 
 ### `src/app/users.py:12`
 
@@ -70,24 +82,10 @@ sql = "SELECT * FROM users WHERE email = '" + email + "'"
 <sub>rule `A-SEC-SQL-STRING` · confidence 0.90</sub>
 ```
 
-### `src/app/users.py:17`
-
-```markdown
-**ℹ️ low** · is_admin raises AttributeError on None or non-dict user
-
-The function assumes user is a dict-like object. If callers pass None or a DB row/ORM object without a .get method, this line raises AttributeError instead of returning False. A guard (e.g., isinstance check or getattr(user, 'role', None)) or a documented type contract would make it safe.
-
-```
-    return user.get("role") == "admin"
-```
-
-<sub>rule `L-MODEL` · confidence 0.40</sub>
-```
-
 status      done
 run         r_86d12953dd4174b8
-events      57
+events      58
 chain       ok
 sealed      yes
 trace       /tmp/vigil-shadow/run.jsonl
-reasons     verify
+reasons     verify, unanchored:1

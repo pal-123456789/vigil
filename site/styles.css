@@ -1796,3 +1796,84 @@ table.data tr.is-bad-arm td { background: rgba(224, 112, 95, 0.055); }
    job without hiding anything. */
 .seal-box { overflow: visible; }
 .diagram { overflow: visible; }
+
+/* ==========================================================================
+   29 Nov: the kill switch, and a real pull request
+   ========================================================================== */
+.fineprint {
+  font-size: var(--fs-small);
+  color: var(--faint);
+  border-left: 2px solid var(--line-2);
+  padding-left: 0.8rem;
+  margin: 0.4rem 0 0;
+  max-width: 60ch;
+}
+.channels { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+@media (min-width: 44rem) { .channels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 70rem) { .channels { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.channels li { background: var(--panel); padding: 1rem 1.1rem 1.1rem; display: grid; gap: 0.45rem; align-content: start; min-width: 0; }
+.channels .ch-name { font-family: var(--font-mono); font-size: var(--fs-mono); color: var(--accent); letter-spacing: 0.02em; }
+.channels h3 { font-family: var(--font-serif); font-weight: 500; font-size: 1.08rem; margin: 0; }
+.channels p { margin: 0; font-size: var(--fs-small); color: var(--muted); }
+.channels code { overflow-wrap: anywhere; }
+
+.flow { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; counter-reset: flow; }
+.flow li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr);
+  gap: 0 0.9rem;
+  padding: 0 0 1.05rem;
+  counter-increment: flow;
+}
+.flow li::before {
+  content: counter(flow);
+  grid-row: 1 / span 2;
+  width: 2.2rem; height: 2.2rem;
+  display: grid; place-items: center;
+  border: 1px solid var(--accent-line);
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  color: var(--accent);
+  background: var(--bg);
+  position: relative; z-index: 1;
+}
+.flow li:not(:last-child)::after {
+  content: "";
+  position: absolute; left: 1.1rem; top: 2.2rem; bottom: 0;
+  width: 1px; background: var(--line-2);
+}
+.flow li.flow-stop::before { border-color: rgba(224, 112, 95, 0.55); color: var(--bad); }
+.flow li.flow-done::before { border-color: rgba(94, 192, 140, 0.55); color: var(--ok); }
+.flow h3 { margin: 0.35rem 0 0.2rem; font-size: 1rem; font-family: var(--font-sans); font-weight: 600; }
+.flow p { margin: 0; font-size: var(--fs-small); color: var(--muted); max-width: 58ch; }
+
+.kill-grid { display: grid; gap: clamp(1.2rem, 3vw, 2rem); }
+@media (min-width: 62rem) { .kill-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: start; } }
+.kill-grid .term { font-size: 0.7rem; }
+.kill-grid .term code { white-space: pre; }
+.outcomes { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.outcomes li { font-size: var(--fs-small); color: var(--muted); display: flex; gap: 0.55rem; align-items: baseline; }
+.outcomes .o-key { font-family: var(--font-mono); font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); min-width: 4.6rem; }
+
+.real-grid { display: grid; gap: clamp(1.2rem, 3vw, 2rem); }
+@media (min-width: 62rem) { .real-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+.real-grid .term { font-size: 0.7rem; }
+.real-grid .term code { white-space: pre; }
+.badge-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.2rem 0 0; padding: 0; list-style: none; }
+.badge-row li { font-family: var(--font-mono); font-size: var(--fs-micro); border: 1px solid var(--line-2); border-radius: 999px; padding: 0.22rem 0.6rem; color: var(--muted); }
+.badge-row li.b-ok { border-color: rgba(94, 192, 140, 0.45); color: var(--ok); }
+.badge-row li.b-no { border-color: rgba(224, 112, 95, 0.45); color: var(--bad); }
+/* A grid track sized "auto" grows to the widest <pre> inside it, which widened the whole page on a phone. */
+.kill-grid, .real-grid { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 62rem) {
+  .kill-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+  .real-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+.kill-grid > *, .real-grid > *, .channels > * { min-width: 0; }
+.outcomes li { flex-wrap: wrap; min-width: 0; }
+.outcomes code { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+/* Inline code inside running text must wrap on a phone: a nowrap command line under the review demo was
+   515px wide in a 342px column and, with the body clipping horizontal overflow, was simply cut off. */
+.section p code, .section li > code, .limit-inline code { white-space: normal; overflow-wrap: anywhere; }

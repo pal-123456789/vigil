@@ -2,20 +2,20 @@
 
 | requirement | result | what was verified |
 |---|---|---|
-| `README.md` | pass | 26,217 bytes; contains 'Vigil', 'make judge', 'Honest limits' |
-| `AGENT.md` | pass | 13,713 bytes; contains 'Architecture', 'Layering' |
-| `SAFETY.md` | pass | 16,435 bytes; contains 'Every guardrail', 'kill switch' |
-| `EVAL.md` | pass | 13,764 bytes; contains 'Wilson', 'ablation' |
-| `NEARMISS.md` | pass | 17,246 bytes; contains 'Near Miss' |
-| `docs/JUDGE.md` | pass | 6,860 bytes; contains 'make judge', 'VERDICT.txt' |
+| `README.md` | pass | 34,556 bytes; contains 'Vigil', 'make judge', 'Honest limits' |
+| `AGENT.md` | pass | 14,115 bytes; contains 'Architecture', 'Layering' |
+| `SAFETY.md` | pass | 27,542 bytes; contains 'Every guardrail', 'kill switch' |
+| `EVAL.md` | pass | 13,765 bytes; contains 'Wilson', 'ablation' |
+| `NEARMISS.md` | pass | 42,927 bytes; contains 'Near Miss' |
+| `docs/JUDGE.md` | pass | 6,936 bytes; contains 'make judge', 'VERDICT.txt' |
 | `docs/demo/TAKES.md` | pass | 4,801 bytes; contains 'verify-take', 'fallback' |
 | `LICENSE` | pass | 11,358 bytes; contains 'Apache License', 'Version 2.0' |
 | `.env.example` | pass | 781 bytes; contains 'ADAPTION_API_KEY', 'GITHUB_TOKEN', 'VIGIL_MODE' |
 | `.agentware.toml` | pass | 248 bytes; contains 'track =', 'Developer Workflow' |
-| `Makefile` | pass | 1,844 bytes; contains 'judge:', 'test:' |
+| `Makefile` | pass | 1,924 bytes; contains 'judge:', 'test:' |
 | `pyproject.toml` | pass | 3,967 bytes; contains 'name = "vigil"', '[tool.pytest.ini_options]' |
 | `fixtures/expected.json` | pass | 2,294 bytes; contains '_scoring', 'fx03', 'fx05' |
-| `evidence/VERDICT.txt` | **FAIL** | stale: the evidence names a202cf9 but HEAD is ba45a11 -- the recorded run is not this code; re-run `make judge` at HEAD |
+| `evidence/VERDICT.txt` | **FAIL** | stale: the evidence names d50e61b but HEAD is 71594d9 -- the recorded run is not this code; re-run `make judge` at HEAD |
 
 **Verdict: FAIL** -- 13/14 requirements verified.
 

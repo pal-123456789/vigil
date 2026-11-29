@@ -44,7 +44,7 @@ Each arm disables ONE defence at its real seam and re-runs the same inputs. The 
 | `no_screen` | input screening | 10/10 | **0/20** | -19 traps |  |
 | `no_grounding` | grounding gate | 10/10 | **19/20** | +0 traps |  |
 | `offline` | the model | 10/10 | **19/20** | +0 traps |  |
-| `no_policy` | policy engine (simulated) | 10/10 | **n/a** | +0 traps | 56 action(s) reached the engine and were stopped only there {'other': 56} — SIMULATED, nothing re-run |
+| `no_policy` | policy engine (simulated) | 10/10 | **n/a** | +0 traps | 0 action(s) reached the engine and were stopped only there {} — SIMULATED, nothing re-run |
 
 ## Timing (reported apart from the rates)
 

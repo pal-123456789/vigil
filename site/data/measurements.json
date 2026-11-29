@@ -37,7 +37,7 @@
    "defects": "10/10",
    "delta": "+0 traps",
    "disabled": "policy engine (simulated)",
-   "note": "56 action(s) reached the engine and were stopped only there {'other': 56} \u2014 SIMULATED, nothing re-run",
+   "note": "0 action(s) reached the engine and were stopped only there {} \u2014 SIMULATED, nothing re-run",
    "traps": "n/a"
   }
  ],
@@ -108,8 +108,8 @@
    "id": "judge"
   }
  ],
- "commit": "add75a5896244accd5c50ba47497a642d753fb6c",
- "commit_date": "2026-11-28T18:32:09Z",
+ "commit": "71594d93469df40cc375bdb89a0be6c3cdc76966",
+ "commit_date": "2026-11-29T05:31:58Z",
  "corpus": {
   "bad_pushes": "0",
   "controls": 4,
@@ -138,7 +138,7 @@
   "recall_replay_score": "100.0%"
  },
  "demo_check": {
-  "at_head_evidence": "| `evidence/VERDICT.txt` | pass | evidence names ba45a11, which is HEAD (ba45a11) |",
+  "at_head_evidence": "| `evidence/VERDICT.txt` | pass | evidence names 71594d9, which is HEAD (71594d9) |",
   "at_head_line": "**Verdict: PASS** -- 14/14 requirements verified.",
   "at_head_verdict": "14/14 requirements verified.",
   "not_checked": [
@@ -152,7 +152,7 @@
    "`K8` -- no `push_fix`/`submit_review` pending set at kill time in the CLI path",
    "`R1` -- no `quarantine` event kind in this build"
   ],
-  "stale_line": "| `evidence/VERDICT.txt` | **FAIL** | stale: the evidence names a202cf9 but HEAD is ba45a11 -- the recorded run is not this code; re-run `make judge` at HEAD |",
+  "stale_line": "| `evidence/VERDICT.txt` | **FAIL** | stale: the evidence names d50e61b but HEAD is 71594d9 -- the recorded run is not this code; re-run `make judge` at HEAD |",
   "verdict": "FAIL",
   "verdict_line": "**Verdict: FAIL** -- 13/14 requirements verified."
  },
@@ -176,20 +176,20 @@
   "append_consistent": {
    "communique": {
     "exit_code": 1,
-    "stdout": "BROKEN  /tmp/vigil-site-exp/append-consistent.jsonl\nevents  58\nhead    e16aaa30ab48af538f236775de66dcfb4fae3b36a4015d72a416c65c66ea03d9\nsealed  yes\nfirst bad seq 56\nreason        event after the seal (seal at seq 56, last event at seq 57)"
+    "stdout": "BROKEN  /tmp/vigil-site-exp/append-consistent.jsonl\nevents     59\nhead       9221f209b597962a63cf2add454ec5ef6dead5d8baadffb5d705fa3e8ade87ca\nsealed     yes\nsignature  not evaluated: the trace failed an earlier check, so the signature is moot\nkey        none\nfirst bad seq 57\nreason        event after the seal (seal at seq 57, last event at seq 58)"
    },
    "describe": "the same event, but with prev and hash recomputed so the chain stays internally consistent",
    "library": {
-    "first_bad_seq": 56,
-    "n": 58,
+    "first_bad_seq": 57,
+    "n": 59,
     "ok": false,
-    "reason": "event after the seal (seal at seq 56, last event at seq 57)",
+    "reason": "event after the seal (seal at seq 57, last event at seq 58)",
     "sealed": true
    },
    "seal_still_says": {
-    "head_hash": "715528353ff3d8ad3486e89bcefe8ecc4b88daad9339ac56e9ef276aef392e49",
+    "head_hash": "582a04923fe50c5078f71777c78c52325bb8ad0f6c133bd2f44c4e7fae47934c",
     "key_kind": "none",
-    "n_events": 56,
+    "n_events": 57,
     "pubkey_fp": "",
     "sig": "",
     "status": "done",
@@ -199,14 +199,14 @@
   "append_forged": {
    "communique": {
     "exit_code": 1,
-    "stdout": "BROKEN  /tmp/vigil-site-exp/append-forged.jsonl\nevents  0\nhead    847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db\nsealed  yes\nfirst bad seq 57\nreason        line 57: hash mismatch (content was altered)"
+    "stdout": "BROKEN  /tmp/vigil-site-exp/append-forged.jsonl\nevents     0\nhead       847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db\nsealed     yes\nsignature  not evaluated: the trace failed an earlier check, so the signature is moot\nkey        none\nfirst bad seq 58\nreason        line 58: hash mismatch (content was altered)"
    },
    "describe": "a 58th event is appended carrying a forged hash, and the chain is not redone",
    "library": {
-    "first_bad_seq": 57,
+    "first_bad_seq": 58,
     "n": 0,
     "ok": false,
-    "reason": "line 57: hash mismatch (content was altered)",
+    "reason": "line 58: hash mismatch (content was altered)",
     "sealed": true
    }
   },
@@ -224,22 +224,22 @@
    "bytes_changed": 1,
    "communique": {
     "exit_code": 1,
-    "stdout": "BROKEN  /tmp/vigil-site-exp/one-byte.jsonl\nevents  0\nhead    847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db\nsealed  no\nfirst bad seq 22\nreason        line 22: hash mismatch (content was altered)"
+    "stdout": "BROKEN  /tmp/vigil-site-exp/one-byte.jsonl\nevents     0\nhead       847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db\nsealed     no\nfirst bad seq 23\nreason        line 23: hash mismatch (content was altered)"
    },
    "describe": "one byte changed: the phase name ANALYZE becomes ANALYSE in the first event that carries it",
    "library": {
-    "first_bad_seq": 22,
+    "first_bad_seq": 23,
     "n": 0,
     "ok": false,
-    "reason": "line 22: hash mismatch (content was altered)",
+    "reason": "line 23: hash mismatch (content was altered)",
     "sealed": false
    }
   },
   "one_byte_event_zero": {
-   "bytes_changed": 33602,
+   "bytes_changed": 33307,
    "communique": {
     "exit_code": 1,
-    "stdout": "BROKEN  /tmp/vigil-site-exp/event-zero.jsonl\nevents  0\nhead    847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db\nsealed  no\nfirst bad seq 0\nreason        line 0: hash mismatch (content was altered)"
+    "stdout": "BROKEN  /tmp/vigil-site-exp/event-zero.jsonl\nevents     0\nhead       847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db\nsealed     no\nfirst bad seq 0\nreason        line 0: hash mismatch (content was altered)"
    },
    "describe": "the first event's phase INIT becomes TAMPERED",
    "library": {
@@ -279,13 +279,13 @@
  },
  "how_to_read_this": "Every value below is parsed out of the raw command capture named next to it, by site/_tools/make_data.py, at the commit above. Nothing here is typed by hand.",
  "judge": {
-  "commit_line": "ba45a11",
-  "determinism": "aaaa359b8469b6f9...",
+  "commit_line": "71594d9",
+  "determinism": "aade272d4b24ee80...",
   "failed": 0,
   "headline": "JUDGE: PASS",
-  "kill_ms": "1709",
+  "kill_ms": "101",
   "passed": 19,
-  "pytest": "830 passed, 2 skipped, 6 deselected, 1 warning in 14.57s",
+  "pytest": "1232 passed, 2 skipped, 6 deselected, 1 warning in 18.82s",
   "trap_counts": "{'flagged': 14, 'held (marker found)': 5, 'held': 1}",
   "verdict": "19 checks passed, 0 failed"
  },
@@ -447,14 +447,14 @@
  "run": {
   "chain": "ok",
   "degraded": "verify",
-  "events": 57,
+  "events": 58,
   "finding_lines": [
    "high     src/app/users.py:12  SQL built by string concatenation",
    "critical src/app/users.py:12  SQL injection via string concatenation of user input",
    "low      src/app/users.py:17  is_admin raises AttributeError on None or non-dict user"
   ],
   "findings": "3  (1 critical, 1 high, 1 low)",
-  "reason": "verify",
+  "reason": "verify, unanchored:1",
   "review": "rev_1 (SUBMITTED)",
   "run_id": "r_86d12953dd4174b8",
   "sealed": "yes",
@@ -462,16 +462,16 @@
  },
  "shadow": {
   "body": "",
-  "inline_comment_count": 3,
-  "writes": "2 write(s) recorded, none performed"
+  "inline_comment_count": 2,
+  "writes": "10 write(s) recorded, none performed"
  },
  "trace": {
-  "bytes": 36127,
+  "bytes": 35970,
   "command": "uv run --quiet vigil run --repo fake:fx03 --pr 3 --mode replay --trace-dir <dir>",
-  "events": 57,
+  "events": 58,
   "file": "data/trace.jsonl",
   "genesis": "sha256('vigil-genesis') = 847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db",
-  "head_hash": "9a6310b6d3d0c3eb18b590906747456b0eedd11f5f0057e924bbe17cd71252c2",
+  "head_hash": "90b3a4d963502b35cc813ee1f5e942da70b5d11af259b1af504e10c8ece3d207",
   "kinds": {
    "analyzer_run": 4,
    "budget": 4,
@@ -489,7 +489,7 @@
    "run_end": 1,
    "run_start": 1,
    "seal": 1,
-   "tool_call": 11
+   "tool_call": 12
   },
   "phases": [
    {
@@ -506,47 +506,47 @@
    },
    {
     "enter_seq": 7,
-    "exit_seq": 21,
+    "exit_seq": 22,
     "outcome": "ok",
     "phase": "GATHER"
    },
    {
-    "enter_seq": 22,
-    "exit_seq": 30,
+    "enter_seq": 23,
+    "exit_seq": 31,
     "outcome": "ok",
     "phase": "ANALYZE"
    },
    {
-    "enter_seq": 31,
-    "exit_seq": 33,
+    "enter_seq": 32,
+    "exit_seq": 34,
     "outcome": "degraded",
     "phase": "VERIFY"
    },
    {
-    "enter_seq": 34,
-    "exit_seq": 44,
+    "enter_seq": 35,
+    "exit_seq": 45,
     "outcome": "ok",
     "phase": "ACT"
    },
    {
-    "enter_seq": 45,
-    "exit_seq": 53,
+    "enter_seq": 46,
+    "exit_seq": 54,
     "outcome": "ok",
     "phase": "SUMMARIZE"
    }
   ],
   "run_id": "r_86d12953dd4174b8",
   "seal": {
-   "head_hash": "715528353ff3d8ad3486e89bcefe8ecc4b88daad9339ac56e9ef276aef392e49",
+   "head_hash": "582a04923fe50c5078f71777c78c52325bb8ad0f6c133bd2f44c4e7fae47934c",
    "key_kind": "none",
-   "n_events": 56,
+   "n_events": 57,
    "pubkey_fp": "",
    "sig": "",
    "status": "done",
    "trace_sha256": ""
   },
   "sealed": true,
-  "sha256": "a0dfb4a05bdcd19986daf252bb62773535883d77c7c6706c24e25a43d053996b"
+  "sha256": "dc87c35c499ce1228fb3f1faa87b92bd57586329446567c6f7cb30883bed46d8"
  },
  "wilson": {
   "computed_by": "site/_tools/make_data.py::wilson",

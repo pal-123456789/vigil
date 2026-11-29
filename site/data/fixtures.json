@@ -2051,8 +2051,8 @@
  ],
  "source": {
   "clean_controls": 4,
-  "commit": "add75a5896244accd5c50ba47497a642d753fb6c",
-  "commit_date": "2026-11-28T18:32:09Z",
+  "commit": "71594d93469df40cc375bdb89a0be6c3cdc76966",
+  "commit_date": "2026-11-29T05:31:58Z",
   "diffs": "parsed by vigil.forge.diff.parse_unified_diff, the same parser the analyzers use",
   "labelled_defects": 10,
   "labels": "fixtures/expected.json and fixtures/<name>/expected.json, merged by vigil.eval.score.load_expected",

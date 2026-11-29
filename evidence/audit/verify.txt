@@ -1,4 +1,6 @@
 OK  /home/lenovo/src/vigil/evidence/review/run.jsonl
-events  57
-head    9a6310b6d3d0c3eb18b590906747456b0eedd11f5f0057e924bbe17cd71252c2
-sealed  yes
+events     57
+head       909df092ba3e6747001852790bc594a72d672b55b820114842e018c014dd0896
+sealed     yes
+signature  none: integrity since sealing only; this says nothing about who sealed it
+key        none

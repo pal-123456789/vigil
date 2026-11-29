@@ -14,18 +14,20 @@ SHOT 5 - the grounding gate
 SHOT 7 - the audit trail
 ==============================================================================
   pristine trace:
-    OK  /tmp/vigil-demo-b432gjbj/run.jsonl
-    events  57
-    head    9a6310b6d3d0c3eb18b590906747456b0eedd11f5f0057e924bbe17cd71252c2
-    sealed  yes
+    OK  /tmp/vigil-demo-dln63zq0/run.jsonl
+    events     57
+    head       909df092ba3e6747001852790bc594a72d672b55b820114842e018c014dd0896
+    sealed     yes
+    signature  none: integrity since sealing only; this says nothing about who sealed it
+    key        none
 
   changing event 1 (run_start): phase 'INIT' -> 'TAMPERED'
 
   tampered trace:
-    BROKEN  /tmp/vigil-demo-b432gjbj/tampered.jsonl
-    events  0
-    head    847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db
-    sealed  no
+    BROKEN  /tmp/vigil-demo-dln63zq0/tampered.jsonl
+    events     0
+    head       847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db
+    sealed     no
     first bad seq 0
     reason        line 0: hash mismatch (content was altered)
   exit code: 1  (non-zero means the break was caught)

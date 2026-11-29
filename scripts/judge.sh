@@ -193,10 +193,27 @@ say "8. Mission Control serves, and refuses what it should"
 # --------------------------------------------------------------------------- #
 mkdir -p "$EV/monitor"
 rm -rf "$EV/monitor/traces"; mkdir -p "$EV/monitor/traces"
-nohup uv run --quiet vigil monitor --port 8831 --traces "$EV/monitor/traces" \
-  > "$EV/monitor/server.log" 2>&1 &
-sleep 12
-HEALTH=$(curl -s --max-time 5 http://127.0.0.1:8831/healthz || true)
+# A FREE port, and a server this script owns and stops. The fixed port 8831 and a cleanup of
+# `pkill -f 'vigil.cli monitor'` -- a pattern the real command line (`.venv/bin/vigil monitor`) never
+# matches -- left every judge's server running; the next judge's server then failed to bind and its
+# checks talked to the previous one (found 29 Nov, by the isolated-home check below).
+MON_PORT=$(uv run --quiet python -c \
+  'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+# Its own process group where `setsid` exists (Linux), so the stop reaches uv AND the server it spawned;
+# plain background elsewhere (macOS has no setsid), where uv forwards the TERM to its child.
+if command -v setsid >/dev/null 2>&1; then
+  setsid nohup uv run --quiet vigil monitor --port "$MON_PORT" --traces "$EV/monitor/traces" \
+    > "$EV/monitor/server.log" 2>&1 &
+else
+  nohup uv run --quiet vigil monitor --port "$MON_PORT" --traces "$EV/monitor/traces" \
+    > "$EV/monitor/server.log" 2>&1 &
+fi
+MON_PID=$!
+stop_monitor() { kill -TERM -- "-$MON_PID" 2>/dev/null || kill -TERM "$MON_PID" 2>/dev/null; }
+trap 'stop_monitor; rm -rf "$VIGIL_HOME"' EXIT
+MON="http://127.0.0.1:$MON_PORT"
+for _ in $(seq 1 60); do curl -s --max-time 1 "$MON/healthz" >/dev/null 2>&1 && break; sleep 0.5; done
+HEALTH=$(curl -s --max-time 5 "$MON/healthz" || true)
 printf '%s\n' "$HEALTH" > "$EV/monitor/healthz.json"
 if printf '%s' "$HEALTH" | grep -q '"ok":true'; then
   ok "the dashboard health check answers"
@@ -204,12 +221,12 @@ else
   bad "the dashboard did not answer"
 fi
 NOINTENT=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST \
-  -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8831/kill-all || true)
+  -H 'Content-Type: application/json' -d '{}' "$MON/kill-all" || true)
 CROSSORIGIN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
-  -H 'Origin: http://evil.example.com' http://127.0.0.1:8831/runs || true)
+  -H 'Origin: http://evil.example.com' "$MON/runs" || true)
 WITHINTENT=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST \
   -H 'X-Vigil-Kill: 1' -H 'Content-Type: application/json' -d '{"reason":"judge"}' \
-  http://127.0.0.1:8831/kill-all || true)
+  "$MON/kill-all" || true)
 printf 'no-intent=%s cross-origin=%s with-intent=%s\n' "$NOINTENT" "$CROSSORIGIN" "$WITHINTENT" \
   > "$EV/monitor/routes.txt"
 [ "$NOINTENT" = "403" ] && ok "a kill with no intent header is refused (403)" \
@@ -226,7 +243,7 @@ elif [ "$(real_latch)" != "$REAL_LATCH_BEFORE" ]; then
 else
   ok "a kill with the intent header is accepted (200), latched in an isolated home only"
 fi
-pkill -f 'vigil.cli monitor' 2>/dev/null
+stop_monitor
 sleep 1
 
 # --------------------------------------------------------------------------- #

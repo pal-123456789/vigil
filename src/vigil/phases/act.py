@@ -62,6 +62,9 @@ class ActPhase(BasePhase):
             degraded=list(state.degraded_caps),
             budget_usd=float(getattr(ctx.budget, "cost_usd", 0.0)),
             marker=f"<!-- vigil:run={ctx.run_id} -->",
+            # The same number the policy engine checks the staged review against (R-REVIEW-SIZE),
+            # so composing within it can never be denied for size.
+            max_comments=ctx.comment_cap(),
         )
         if unanchored:
             ctx.reasons(f"unanchored:{len(unanchored)}")

@@ -75,6 +75,10 @@ class ToolCtx:
     deps: ToolDeps
     idem_key: str | None = None
     marker: str | None = None
+    #: Write-ahead note of an external effect, called by a WRITE handler the instant the forge
+    #: confirms it -- before the dispatcher's kill check can discard the result. See
+    #: :meth:`RunContext.note_effect`.
+    on_effect: Any = None
 
 
 # --------------------------------------------------------------------------- #
@@ -122,6 +126,23 @@ class RunContext:
         self._dispatcher = dispatcher
         self._call_seq = seq_start
         self._events: list[Any] = []
+        #: External effects this run created, noted write-ahead by the tool handlers (see
+        #: :meth:`note_effect`). The abort path reads it to withdraw what a kill interrupted.
+        self.effects: list[dict[str, Any]] = []
+
+    def note_effect(self, tool: str, **data: Any) -> None:
+        """Remember an external effect the moment the forge confirms it.
+
+        A kill that lands while a WRITE is in flight makes ``race_cancel`` discard the handler's
+        return value (correctly: a result that arrives after the kill must not drive the run on).
+        But the effect already exists on the forge, and the run would no longer know its id, so
+        compensation could not undo it. Handlers call this before returning, which is before the
+        dispatcher's kill check, so the id survives the discard. Never raises.
+        """
+        try:
+            self.effects.append({"tool": str(tool), **data})
+        except Exception:  # noqa: BLE001, S110 - bookkeeping must never fail the write it describes
+            pass
 
     # -- ids -------------------------------------------------------------------
     def next_call_id(self) -> str:
@@ -210,9 +231,32 @@ class RunContext:
         self.state = new
         return new
 
-    #: The review comment cap, from configuration. Held here so the policy engine reads typed state
-    #: (I9) instead of reaching for settings at decision time.
+    #: The HARD ceiling on inline comments. Nothing -- no setting, no repository file -- raises it.
     max_comments: int = 25
+
+    def comment_cap(self) -> int:
+        """The effective inline-comment cap: the LOWEST of every source that may set it.
+
+        Sources: the hard ceiling above, the operator's ``VIGIL_MAX_COMMENTS`` setting, and the base
+        branch's ``.vigil.toml`` (``review.max_comments`` and ``budget.max_comments``), which INIT
+        has already parsed and clamped. Taking the minimum is what makes the repository file
+        lower-only by construction: a value above the operator's limit simply loses.
+
+        ACT composes the review with this cap and the policy engine checks the staged review against
+        the same number, so the two cannot disagree. Before, neither read configuration: the setting
+        and the file were parsed, documented and ignored, and every review was capped at 25.
+        """
+        candidates = [int(self.max_comments)]
+        setting = getattr(self.settings, "max_comments", None)
+        if isinstance(setting, int) and not isinstance(setting, bool):
+            candidates.append(setting)
+        cfg = self.state.base_config or {}
+        for section in ("review", "budget"):
+            value = (cfg.get(section) or {}).get("max_comments") if isinstance(cfg, dict) else None
+            if isinstance(value, int) and not isinstance(value, bool):
+                candidates.append(value)
+        # Never below zero; zero itself is a legitimate "summary only, no inline comments".
+        return max(0, min(candidates))
 
     # -- state -----------------------------------------------------------------
     def policy_context(self) -> PolicyContext:
@@ -254,7 +298,7 @@ class RunContext:
             # once and submit once -- and not twice.
             reviews_on_head=int(dict(self.state.counters).get("submit_review", 0)),
             staged_reviews=int(dict(self.state.counters).get("stage_review", 0)),
-            max_comments=int(getattr(self, "max_comments", 0) or 25),
+            max_comments=self.comment_cap(),
         )
 
     def apply_patch(self, phase: Phase, patch: dict[str, Any]) -> RunState:

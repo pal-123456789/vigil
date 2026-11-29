@@ -275,7 +275,10 @@ def _review_too_large(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
     if spec.name != "stage_review":
         return False
     comments = _arg(args, "comments") or []
-    cap = min(int(getattr(ctx, "max_comments", 25) or 25), 25)
+    # `or 25` used to turn a configured cap of 0 ("summary only") into 25. Only an ABSENT value
+    # falls back to the ceiling; zero is a real limit.
+    raw = getattr(ctx, "max_comments", None)
+    cap = 25 if raw is None else min(max(int(raw), 0), 25)
     return len(comments) > cap
 
 

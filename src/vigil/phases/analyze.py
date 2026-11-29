@@ -185,7 +185,14 @@ class AnalyzePhase(BasePhase):
                         "title": str(finding.title)[:120],
                     },
                 )
-            findings.extend(report.kept)
+            # The gate's verdict is written ONTO the finding. It was returned only as a separate list, so
+            # every model finding carried `grounded: false` forever and the field could not be used as
+            # evidence that the gate ran (the showcase page listed this as an open observation). With
+            # the gate ablated (eval only) nothing was proven, so nothing is marked.
+            from vigil.verify.grounding import ablated
+
+            proven = not ablated()
+            findings.extend(f.model_copy(update={"grounded": True}) if proven else f for f in report.kept)
             stats["model"] = {
                 # `proposed` counts EVERYTHING the model sent, including the items that could not
                 # be parsed. A rate computed from the survivors is not a rate.

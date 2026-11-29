@@ -401,6 +401,7 @@ class Dispatcher:
             deps=self.ctx.deps,
             idem_key=idem,
             marker=marker_for(idem) if idem else None,
+            on_effect=getattr(self.ctx, "note_effect", None),
         )
 
 

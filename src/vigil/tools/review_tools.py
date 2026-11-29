@@ -36,6 +36,11 @@ async def stage_review(args: StageReviewArgs, ctx: "ToolCtx") -> StageReviewResu
     # normalised to upper case for the same reason.
     review_id = str(getattr(handle, "review_id", "") or getattr(handle, "id", "") or "")
     state = str(getattr(handle, "state", "PENDING") or "PENDING").upper()
+    # Write-ahead, before returning: if a kill lands now, the dispatcher discards this result, and
+    # this note is the only way the abort path learns which review to withdraw.
+    note = getattr(ctx, "on_effect", None)
+    if callable(note) and review_id:
+        note("stage_review", review_id=review_id, repo=ctx.repo, pr=ctx.pr)
     return StageReviewResult(review_id=review_id, comments=len(draft.comments), state=state)
 
 

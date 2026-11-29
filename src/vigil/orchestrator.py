@@ -363,11 +363,100 @@ class Orchestrator:
 
     # -- terminal --------------------------------------------------------------
     async def _compensate(self) -> None:
-        """Best-effort cleanup. Never raises: an abort must still produce a summary."""
+        """Best-effort cleanup after an abort. Never raises: an abort must still produce a summary.
+
+        ACT stages the review as PENDING and SUMMARIZE submits it, precisely so that a kill landing
+        between the two can be undone. Until 29 Nov this method only RECORDED the abort, so a kill
+        after staging left the pending review on the forge: never published, but never withdrawn
+        either -- the design promised a compensation the code did not perform. It is performed here:
+        the staged review is deleted, the deletion is recorded as a compensating write, and the
+        run's state says DISCARDED, so the summary cannot claim more than happened.
+
+        The kill token has already fired, so the delete must not be cancellable by it; it is bounded
+        by ``compensation_timeout_s`` instead. A delete that fails or times out is recorded as such
+        and leaves the reason ``review_left_pending`` -- an unsubmitted review is invisible to
+        everyone but the bot, so that is the safe failure, but it is never a silent one.
+        """
         try:
             self.ctx.record("cancelled", {"pending_not_started": [], "inflight_aborted": []})
         except Exception:  # noqa: BLE001 - compensation is best effort
             pass
+        try:
+            for handle in self._staged_not_submitted():
+                await self._withdraw_review(handle)
+        except Exception:  # noqa: BLE001 - an abort must still reach finish() and the seal
+            self.ctx.reasons("review_left_pending")
+
+    def _staged_not_submitted(self) -> list[Any]:
+        """Every review this run staged and did not submit, each once.
+
+        Two sources, because a kill can land at two moments. After ACT finished, the handle is in
+        ``state.review``. DURING ACT's stage call, the dispatcher discards the call's result (a value
+        that arrives after a kill must not move the run on), so the handle never reaches the state;
+        the tool's write-ahead note in ``ctx.effects`` is then the only record of the review's id.
+        """
+        from vigil.models import ReviewHandle
+
+        current = getattr(self.state, "review", None)
+        current_id = str(getattr(current, "review_id", "") or "")
+        if current is not None and getattr(current, "state", "") != "PENDING":
+            # Submitted (or already discarded): there is nothing staged left to withdraw.
+            return []
+        out: list[Any] = []
+        seen: set[str] = set()
+        if current is not None and current_id:
+            out.append(current)
+            seen.add(current_id)
+        for effect in list(getattr(self.ctx, "effects", []) or []):
+            rid = str(effect.get("review_id") or "")
+            if effect.get("tool") != "stage_review" or not rid or rid in seen:
+                continue
+            seen.add(rid)
+            out.append(
+                ReviewHandle(
+                    review_id=rid,
+                    state="PENDING",
+                    repo=str(effect.get("repo") or ""),
+                    pr=int(effect.get("pr") or 0),
+                )
+            )
+        return out
+
+    async def _withdraw_review(self, handle: Any) -> bool:
+        """Delete a staged (PENDING) review. Returns True only when the forge confirmed it."""
+        rid = str(handle.review_id)
+        forge = getattr(self.ctx.deps, "forge", None)
+        delete = getattr(forge, "delete_pending_review", None)
+        if not callable(delete):
+            self.ctx.reasons("review_left_pending")
+            return False
+        timeout = float(getattr(self.ctx.settings, "compensation_timeout_s", 10) or 10)
+        try:
+            await asyncio.wait_for(delete(handle), timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 - TimeoutError, Cancelled, a forge error: all recorded
+            self.ctx.record(
+                "compensation_write",
+                {"route": "delete_pending_review", "target": rid, "ok": False, "error": type(exc).__name__},
+            )
+            self.ctx.reasons("review_left_pending")
+            if getattr(self.state, "review", None) is None:
+                # Known only from the write-ahead note: put it in the state, so `run_end` says a
+                # review is pending instead of "none".
+                self.ctx.state = self.state.model_copy(update={"review": handle})
+            return False
+        self.ctx.record("compensation_write", {"route": "delete_pending_review", "target": rid, "ok": True})
+        self.ctx.record(
+            "review_discarded",
+            {
+                "review_id": rid,
+                "reason": "cancelled" if getattr(self.ctx.cancel, "fired", False) else "aborted",
+                "comments": len(self.state.findings),
+            },
+        )
+        self.ctx.state = self.state.model_copy(
+            update={"review": handle.model_copy(update={"state": "DISCARDED"})}
+        )
+        return True
 
     def finish(self, status: str) -> Any:
         """Write ``run_end`` and seal, exactly once (I3)."""
@@ -383,7 +472,9 @@ class Orchestrator:
                     "reasons": list(st.reasons),
                     "budget": self.ctx.budget.snapshot().model_dump(mode="json"),
                     "findings_count": len(st.findings),
-                    "review_state": "submitted" if st.review else "none",
+                    # The handle's real state. "submitted if a handle exists" reported a review that
+                    # was staged and then withdrawn by a kill as submitted.
+                    "review_state": str(getattr(st.review, "state", "none") or "none").lower(),
                 },
             )
         except Exception:  # noqa: BLE001 - the seal still matters

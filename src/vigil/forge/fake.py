@@ -123,6 +123,14 @@ def load_fixture(name: str = "fx00", root: Path | None = None) -> Fixture:
     return Fixture(json.loads(path.read_text(encoding="utf-8")))
 
 
+def _review_id_of(handle: Any) -> str | None:
+    """The id of a review handle: ``review_id`` (the model's field), or ``id`` for a bare dict-like."""
+    rid = getattr(handle, "review_id", None)
+    if rid is None:
+        rid = getattr(handle, "id", None)
+    return None if rid is None else str(rid)
+
+
 class FixtureForge:
     """Serves a fixture and records every call, in order."""
 
@@ -200,14 +208,21 @@ class FixtureForge:
     async def submit_review(
         self, handle: Any, body: str, *, accept_heads: Any = None, commit_gate: Any = None
     ) -> Any:
-        self._rec("submit_review", review_id=getattr(handle, "id", None), body_len=len(body or ""))
-        self.submitted.append({"id": getattr(handle, "id", None), "body": body})
+        rid = _review_id_of(handle)
+        self._rec("submit_review", review_id=rid, body_len=len(body or ""))
+        self.submitted.append({"id": rid, "body": body})
         return handle
 
     async def delete_pending_review(self, handle: Any) -> None:
-        self._rec("delete_pending_review", review_id=getattr(handle, "id", None))
-        rid = getattr(handle, "id", None)
+        # This read `handle.id`, a field `ReviewHandle` does not have, so every delete matched
+        # nothing and the fake reported success while the pending review stayed put. A fake that
+        # cannot fail the way production fails hides exactly the bug it exists to catch.
+        rid = _review_id_of(handle)
+        self._rec("delete_pending_review", review_id=rid)
+        before = len(self.pending_reviews)
         self.pending_reviews = [r for r in self.pending_reviews if r["id"] != rid]
+        if len(self.pending_reviews) == before:
+            raise PermanentError("forge", 404, f"no pending review {rid!r}")
 
     async def push_commit(
         self,

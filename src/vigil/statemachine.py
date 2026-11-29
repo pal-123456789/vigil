@@ -99,11 +99,19 @@ def next_phase(state: RunState, frm: Phase, ev: TransitionEvent) -> Phase:
 
 
 def derive_status(state: RunState) -> str:
-    """Map the terminal phase plus accumulated flags to a :data:`RunStatus` (MOD-01 §5.8)."""
+    """Map the terminal phase plus accumulated flags to a :data:`RunStatus` (MOD-01 §5.8).
+
+    The terminal PHASE is part of the answer. This used to read only the flags, so a run that ended
+    in ABORTED -- killed by an operator, or stopped because the head moved -- reported ``done``: the
+    kill switch worked and the summary, the commit status and the dashboard then said the review had
+    completed. ``aborted`` is already a :data:`RunStatus` and a valid store status.
+    """
     if state.escalation:
         return "needs_human"
     if state.fatal:
         return "failed"
+    if state.phase == "ABORTED" or (state.visited and state.visited[-1] == "ABORTED"):
+        return "aborted"
     if state.partial:
         return "degraded"
     return "done"

@@ -77,6 +77,17 @@ def run(
 
         settings = load_settings()
         watch_home = Path(_os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+        from vigil.monitor.channels import stop_path
+
+        if stop_path(watch_home).exists():
+            # Said BEFORE the run, on stderr: a latched home stops every run at its first check, and a
+            # user who forgot an earlier `vigil kill --latch` deserves the cause, not a mystery abort.
+            typer.secho(
+                f"note: {stop_path(watch_home)} is present, so this run will stop at its first kill check. "
+                "`vigil clear-latch` removes it.",
+                fg=typer.colors.YELLOW,
+                err=True,
+            )
         deps, resolved_head, resolved_repo = _build_deps(repo, mode, settings, trace_dir)
         if sandbox:
             _attach_sandbox(deps, tree)
@@ -274,7 +285,14 @@ def _print_outcome(state: Any) -> None:
 
     review = getattr(state, "review", None)
     if review is not None and getattr(review, "review_id", ""):
-        typer.secho(f"review      {review.review_id} ({review.state})", fg=typer.colors.GREEN)
+        # Green only for a review a human can read. A kill that withdrew the staged review, or one
+        # whose withdrawal failed, is a different outcome and must not look like success.
+        rstate = str(review.state)
+        note = {"DISCARDED": "  withdrawn by the kill", "PENDING": "  staged, never submitted"}.get(
+            rstate, ""
+        )
+        colour = typer.colors.GREEN if rstate == "SUBMITTED" else typer.colors.YELLOW
+        typer.secho(f"review      {review.review_id} ({rstate}){note}", fg=colour)
     else:
         # A run that reviewed nothing must say so rather than leave the reader to guess.
         typer.secho("review      none posted", fg=typer.colors.YELLOW)
@@ -305,6 +323,7 @@ def _print_summary(summary: dict[str, Any]) -> None:
         "done": typer.colors.GREEN,
         "needs_human": typer.colors.YELLOW,
         "degraded": typer.colors.YELLOW,
+        "aborted": typer.colors.RED,
         "failed": typer.colors.RED,
     }.get(status, typer.colors.WHITE)
     typer.secho(f"status      {status}", fg=colour, bold=True)

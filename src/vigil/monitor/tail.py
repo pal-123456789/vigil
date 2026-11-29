@@ -275,9 +275,23 @@ class TraceTailer:
         if phase:
             info["phase"] = phase
         kind = str(payload.get("kind") or "")
-        if kind == "run_end":
-            data = payload.get("data") or {}
+        data = payload.get("data") or {}
+        if kind == "run_start" and isinstance(data, dict):
+            # The run's identity, from the trigger it recorded: the dashboard listed every trace-only run
+            # as `#0` with no repository because nothing read it.
+            trigger = data.get("trigger") or {}
+            if isinstance(trigger, dict):
+                info["repo"] = str(trigger.get("repo") or "")
+                info["pr"] = int(trigger.get("pr") or 0)
+            info["mode"] = str(data.get("mode") or "")
+        elif kind == "run_end" and isinstance(data, dict):
             info["status"] = str(data.get("status") or "done")
+            info["review_state"] = str(data.get("review_state") or "")
+        elif kind == "seal" and isinstance(data, dict):
+            info["sealed"] = True
+            info["key_kind"] = str(data.get("key_kind") or "none")
+        elif kind in ("kill_requested", "cancelled"):
+            info["killed"] = True
         self.stats.seen += 1
         state.events += 1
         self.bus.publish(event)

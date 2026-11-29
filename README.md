@@ -482,7 +482,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 2,857 |
 | L5 | `cli`, `trigger`, `monitor`, `eval`, `shadow`, `demo` | 6,005 |
 
-**<!--V:modules-->105<!--/V:modules--> modules · <!--V:src_lines-->25,075<!--/V:src_lines--> lines · <!--V:tests-->1270<!--/V:tests--> tests · <!--V:test_lines-->17,344<!--/V:test_lines--> test lines**
+**<!--V:modules-->105<!--/V:modules--> modules · <!--V:src_lines-->25,162<!--/V:src_lines--> lines · <!--V:tests-->1273<!--/V:tests--> tests · <!--V:test_lines-->17,431<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -578,7 +578,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->105<!--/V:modules--> modules, <!--V:src_lines-->25,075<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->105<!--/V:modules--> modules, <!--V:src_lines-->25,162<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -590,7 +590,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->1270<!--/V:tests--> tests, <!--V:test_lines-->17,344<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->1273<!--/V:tests--> tests, <!--V:test_lines-->17,431<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

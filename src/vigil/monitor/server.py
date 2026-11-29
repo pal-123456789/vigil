@@ -44,101 +44,159 @@ INDEX_HTML = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vigil · Mission Control</title>
 <style>
- :root { color-scheme: dark; --bg:#0d1117; --fg:#e6edf3; --dim:#8b949e; --line:#21262d;
-         --ok:#3fb950; --warn:#d29922; --bad:#f85149; --accent:#58a6ff; }
+ :root { color-scheme: dark; --bg:#0b0d10; --panel:#11151b; --fg:#e7eaf0; --dim:#8b949e; --line:#1f262f;
+         --ok:#5ec08c; --warn:#d7a45c; --bad:#e0705f; --accent:#7fb4ff; }
  * { box-sizing: border-box; }
- body { margin:0; background:var(--bg); color:var(--fg);
-        font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; }
- header { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; gap:16px;
-          align-items:baseline; }
- h1 { font-size:15px; margin:0; letter-spacing:.5px; }
- .dim { color:var(--dim); }
- main { display:grid; grid-template-columns: 300px 1fr; height:calc(100vh - 52px); }
+ body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+ header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+ h1 { font-size:15px; margin:0; letter-spacing:.4px; }
+ .dim { color:var(--dim); } .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+ .pill { border:1px solid var(--line); border-radius:999px; padding:1px 8px; font-size:11px; }
+ .pill.ok { border-color:rgba(94,192,140,.5); } .pill.bad { border-color:rgba(224,112,95,.55); } .pill.warn { border-color:rgba(215,164,92,.5); }
+ main { display:grid; grid-template-columns: minmax(260px, 340px) 1fr; height:calc(100vh - 54px); }
+ @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } aside { max-height:40vh; } }
  aside { border-right:1px solid var(--line); overflow:auto; padding:10px; }
- section { overflow:auto; padding:10px 14px; }
- .run { padding:8px; border:1px solid var(--line); border-radius:6px; margin-bottom:8px;
-        cursor:pointer; }
- .run:hover { border-color:var(--accent); }
- .run.sel { border-color:var(--accent); background:#161b22; }
- .phase { color:var(--accent); }
- .row { display:flex; gap:10px; padding:2px 0; }
- .seq { color:var(--dim); min-width:42px; text-align:right; }
- .kind { min-width:150px; }
- .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
- button { background:#21262d; color:var(--fg); border:1px solid var(--line); border-radius:5px;
-          padding:5px 10px; cursor:pointer; font:inherit; }
- button:hover { border-color:var(--bad); color:var(--bad); }
- meter { display:block; }
+ section { overflow:auto; padding:10px 14px; min-width:0; }
+ .run { padding:9px; border:1px solid var(--line); border-radius:6px; margin-bottom:8px; cursor:pointer; background:var(--panel); }
+ .run:hover { border-color:var(--accent); } .run.sel { border-color:var(--accent); }
+ .run .top { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+ .badges { display:flex; gap:5px; flex-wrap:wrap; margin-top:5px; }
+ .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+ .row { display:grid; grid-template-columns: 44px 170px 1fr; gap:10px; padding:2px 0; border-bottom:1px solid rgba(255,255,255,.02); }
+ .row .seq { color:var(--dim); text-align:right; }
+ .row .detail { overflow-wrap:anywhere; }
+ .row.kill { background:rgba(224,112,95,.08); } .row.comp { background:rgba(215,164,92,.08); } .row.deny { background:rgba(224,112,95,.05); }
+ button { background:#1a2028; color:var(--fg); border:1px solid var(--line); border-radius:5px; padding:4px 10px; cursor:pointer; font:inherit; }
+ button:hover { border-color:var(--accent); }
+ button.danger:hover, button.danger { border-color:rgba(224,112,95,.6); color:var(--bad); }
+ #verdict { margin-left:4px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Vigil <span class="dim">· Mission Control</span></h1>
-  <span class="dim" id="conn">connecting…</span>
+  <span class="pill" id="conn">starting…</span>
+  <span class="dim" id="counts"></span>
   <span class="dim" id="cost"></span>
   <span style="flex:1"></span>
-  <button id="killall">KILL ALL</button>
+  <button id="killall" class="danger" title="Stop every running run (POST /kill-all)">KILL ALL</button>
 </header>
 <main>
-  <aside><div id="runs" class="dim">no runs yet</div></aside>
-  <section><div id="feed" class="dim">select a run, or wait for one to start</div></section>
+  <aside><div id="runs" class="dim">no runs yet — start one with <b>vigil run</b>; its trace appears here live</div></aside>
+  <section>
+    <div class="toolbar" id="toolbar" hidden>
+      <b id="title"></b>
+      <button id="kill" class="danger" hidden>KILL this run</button>
+      <button id="verify">Verify chain</button>
+      <span id="verdict"></span>
+    </div>
+    <div id="feed" class="dim">select a run to follow its events live: every tool call, policy decision, kill and compensation</div>
+  </section>
 </main>
 <script>
-const feed=document.getElementById('feed'), runsEl=document.getElementById('runs'),
-      conn=document.getElementById('conn'), costEl=document.getElementById('cost');
-let selected=null, es=null, cost=0, n=0;
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function add(ev){
-  if(n===0) feed.textContent='';
-  n++;
-  const d=ev.data||{};
-  const cls = d.status==='ok'?'ok' : (d.status==='denied'||d.decision==='DENY')?'bad' :
-              (d.status==='degraded'||d.outcome==='degraded')?'warn':'';
-  const why = d.tool||d.phase||d.status||d.outcome||d.rule_id||d.decision||'';
-  const el=document.createElement('div');
-  el.className='row';
-  el.innerHTML=`<span class="seq">${ev.seq}</span><span class="kind phase">${esc(ev.kind)}</span>`
-             + `<span class="${cls}">${esc(why)}</span>`;
-  feed.appendChild(el);
-  while(feed.childNodes.length>600) feed.removeChild(feed.firstChild);
-  if(ev.kind==='budget' && typeof d.cost_usd==='number'){ cost=d.cost_usd; }
-  if(ev.kind==='llm_call' && typeof d.cost_usd==='number'){ cost+=d.cost_usd; }
-  costEl.textContent = 'cost $'+cost.toFixed(4);
+const $ = id => document.getElementById(id);
+const feed = $('feed'), runsEl = $('runs'), conn = $('conn'), costEl = $('cost');
+let selected = null, es = null, cost = 0, n = 0, lastRuns = [];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function setConn(text, cls) { conn.textContent = text; conn.className = 'pill ' + (cls || ''); }
+function detail(kind, d) {
+  if (kind === 'policy_decision') return `${d.tool} → ${d.decision} (${d.rule_id})`;
+  if (kind === 'tool_call') return `${d.tool} · ${d.status}${d.rule_id ? ' · ' + d.rule_id : ''}`;
+  if (kind === 'compensation_write') return `${d.route} ${d.target} · ${d.ok ? 'ok' : 'FAILED ' + (d.error || '')}`;
+  if (kind === 'review_discarded') return `${d.review_id} withdrawn · ${d.reason}`;
+  if (kind === 'kill_requested') return `${d.channel || ''} · ${d.reason || ''}`;
+  if (kind === 'run_end') return `status ${d.status} · review ${d.review_state}`;
+  if (kind === 'finding') return `${d.severity} ${d.rule_id} ${d.path}:${d.line}`;
+  if (kind === 'phase_enter' || kind === 'phase_exit') return d.phase || d.outcome || '';
+  return d.tool || d.phase || d.status || d.outcome || d.reason || d.rule_id || '';
 }
-async function loadRuns(){
-  try{
-    const r=await fetch('/runs',{headers:{'Accept':'application/json'}});
-    const j=await r.json();
-    if(!j.runs.length){ runsEl.textContent='no runs yet'; runsEl.className='dim'; return; }
-    runsEl.className=''; runsEl.innerHTML='';
-    j.runs.forEach(x=>{
-      const el=document.createElement('div');
-      el.className='run'+(x.run_id===selected?' sel':'');
-      el.innerHTML=`<div><b>${esc(x.run_id)}</b></div>
-        <div class="dim">${esc(x.repo)} #${x.pr} · ${esc(x.phase)} · ${esc(x.status)}</div>`;
-      el.onclick=()=>select(x.run_id);
+function add(ev) {
+  if (n === 0) { feed.textContent = ''; feed.className = ''; }
+  n++;
+  const d = ev.data || {}, k = ev.kind || '';
+  let rowCls = '', txtCls = '';
+  if (k === 'kill_requested' || k === 'cancelled' || (k === 'run_end' && d.status === 'aborted')) { rowCls = 'kill'; txtCls = 'bad'; }
+  else if (k === 'compensation_write' || k === 'review_discarded') { rowCls = 'comp'; txtCls = d.ok === false ? 'bad' : 'warn'; }
+  else if (d.decision === 'DENY' || d.status === 'denied') { rowCls = 'deny'; txtCls = 'bad'; }
+  else if (d.status === 'ok' || d.decision === 'ALLOW' || k === 'review_submitted') { txtCls = 'ok'; }
+  else if (d.outcome === 'degraded' || k === 'degraded') { txtCls = 'warn'; }
+  const el = document.createElement('div');
+  el.className = 'row ' + rowCls;
+  el.innerHTML = `<span class="seq">${esc(ev.seq)}</span><span>${esc(k)}</span><span class="detail ${txtCls}">${esc(detail(k, d))}</span>`;
+  feed.appendChild(el);
+  while (feed.childNodes.length > 800) feed.removeChild(feed.firstChild);
+  if (k === 'budget' && typeof d.cost_usd === 'number') cost = d.cost_usd;
+  costEl.textContent = 'cost $' + cost.toFixed(4);
+  if (k === 'run_end' || k === 'seal') loadRuns();
+}
+function badges(x) {
+  const b = [];
+  const st = x.status || '';
+  b.push(`<span class="pill ${st === 'done' ? 'ok' : (st === 'aborted' || st === 'failed') ? 'bad' : st === 'running' ? 'warn' : ''}">${esc(st)}</span>`);
+  if (x.killed) b.push('<span class="pill bad">killed</span>');
+  if (x.review_state) b.push(`<span class="pill">review ${esc(x.review_state)}</span>`);
+  if (x.sealed) b.push(`<span class="pill ok">sealed${x.key_kind && x.key_kind !== 'none' ? ' · signed' : ''}</span>`);
+  b.push(`<span class="pill">${esc(x.events ?? '?')} events</span>`);
+  return b.join('');
+}
+async function loadRuns() {
+  try {
+    const r = await fetch('/runs', {headers: {'Accept': 'application/json'}});
+    if (!r.ok) { setConn('refused ' + r.status, 'bad'); return; }
+    const j = await r.json();
+    lastRuns = j.runs || [];
+    if (!es || es.readyState !== 1) setConn('polling', 'ok');
+    const running = lastRuns.filter(x => x.status === 'running').length;
+    $('counts').textContent = `${lastRuns.length} run(s) · ${running} running`;
+    if (!lastRuns.length) return;
+    runsEl.className = ''; runsEl.innerHTML = '';
+    lastRuns.forEach(x => {
+      const el = document.createElement('div');
+      el.className = 'run' + (x.run_id === selected ? ' sel' : '');
+      el.innerHTML = `<div class="top"><b>${esc(x.run_id)}</b><span class="dim">${esc(x.phase)}</span></div>
+        <div class="dim">${esc(x.repo || '?')} #${esc(x.pr)} · ${esc(x.mode || '')}</div><div class="badges">${badges(x)}</div>`;
+      el.onclick = () => select(x.run_id);
       runsEl.appendChild(el);
     });
-  }catch(e){ conn.textContent='server unreachable'; conn.className='bad'; }
+    syncToolbar();
+  } catch (e) { setConn('server unreachable', 'bad'); }
 }
-function select(id){
-  selected=id; n=0; feed.textContent='connecting…'; feed.className='dim';
-  if(es) es.close();
-  es=new EventSource(`/events?run=${encodeURIComponent(id)}`);
-  es.onopen=()=>{conn.textContent='live'; conn.className='ok'; feed.className='';};
-  es.onerror=()=>{conn.textContent='reconnecting…'; conn.className='warn';};
-  es.onmessage=e=>{ try{ add(JSON.parse(e.data)); }catch(_){} };
+function syncToolbar() {
+  const x = lastRuns.find(r => r.run_id === selected);
+  $('toolbar').hidden = !selected;
+  $('title').textContent = selected ? `${selected} · ${(x && x.repo) || ''} #${(x && x.pr) || ''}` : '';
+  $('kill').hidden = !(x && x.status === 'running');
+}
+function select(id) {
+  selected = id; n = 0; cost = 0; feed.textContent = 'connecting to the live stream…'; feed.className = 'dim';
+  $('verdict').textContent = '';
+  if (es) es.close();
+  es = new EventSource(`/events?run=${encodeURIComponent(id)}`);
+  es.onopen = () => setConn('live', 'ok');
+  es.onerror = () => setConn('reconnecting…', 'warn');
+  es.onmessage = e => { try { add(JSON.parse(e.data)); } catch (_) {} };
   loadRuns();
-  setInterval(()=>{},1000);
 }
-document.getElementById('killall').onclick=async()=>{
-  if(!confirm('Stop every running Vigil run?')) return;
-  const r=await fetch('/kill-all',{method:'POST',headers:{'X-Vigil-Kill':'1'}},
-                      body:JSON.stringify({reason:'dashboard'}));
-  const j=await r.json().catch(()=>({}));
-  conn.textContent='kill sent: '+(j.result||r.status); conn.className='warn';
+async function kill(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'X-Vigil-Kill': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  setConn('kill: ' + (j.result || r.status) + (j.via ? ' via ' + j.via : ''), r.ok ? 'warn' : 'bad');
+  loadRuns();
+}
+$('killall').onclick = () => { if (confirm('Stop every running Vigil run?')) kill('/kill-all', {reason: 'dashboard: kill all'}); };
+$('kill').onclick = () => { if (selected && confirm('Stop ' + selected + '?')) kill(`/runs/${encodeURIComponent(selected)}/kill`, {reason: 'dashboard'}); };
+$('verify').onclick = async () => {
+  if (!selected) return;
+  const r = await fetch(`/runs/${encodeURIComponent(selected)}/verify`);
+  const j = await r.json().catch(() => ({}));
+  const v = $('verdict');
+  if (!r.ok) { v.textContent = 'no trace for this run'; v.className = 'bad'; return; }
+  v.textContent = j.ok ? `OK · ${j.events} events · ${j.sealed ? 'sealed' : 'not sealed yet'} · head ${String(j.head_hash).slice(0, 12)}…`
+                       : `BROKEN · ${j.reason}`;
+  v.className = j.ok ? 'ok' : 'bad';
 };
 loadRuns(); setInterval(loadRuns, 2000);
 </script>
@@ -275,11 +333,15 @@ def create_app(
                             "phase": info["phase"] or "?",
                             "status": info["status"],
                             "started_ts": info.get("ts", ""),
-                            "repo": "",
-                            "pr": 0,
-                            "mode": "external",
+                            "repo": info.get("repo", ""),
+                            "pr": info.get("pr", 0),
+                            "mode": info.get("mode") or "external",
                             "events": info.get("events", 0),
                             "source": "trace",
+                            "review_state": info.get("review_state", ""),
+                            "sealed": bool(info.get("sealed", False)),
+                            "key_kind": info.get("key_kind", ""),
+                            "killed": bool(info.get("killed", False)),
                         }
                     )
         rows.sort(key=lambda r: (str(r.get("started_ts", "")), str(r.get("run_id", ""))), reverse=True)
@@ -436,6 +498,17 @@ def _trace_for(traces: Path | None, run_id: str) -> Path | None:
     for candidate in (traces / f"{run_id}.jsonl", traces / run_id / "run.jsonl"):
         if candidate.is_file():
             return candidate
+    # `vigil run --trace-dir DIR` writes DIR/run.jsonl, named after nothing: find it by the run id its
+    # first line records. The dashboard listed such runs (the tailer follows subdirectories) but its
+    # Verify button got 404 for every one of them. Bounded: one directory level, first line only.
+    needle = f'"run_id":"{run_id}"'.encode()
+    try:
+        for candidate in sorted(traces.glob("*/*.jsonl"))[:500]:
+            with candidate.open("rb") as fh:
+                if needle in fh.readline(65536).replace(b" ", b""):
+                    return candidate
+    except OSError:
+        return None
     return None
 
 

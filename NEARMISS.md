@@ -645,3 +645,26 @@ the provider, the same findings, `$0.005162` metered, the recording only in the 
 **The lesson.** A result that matches the previous one is not evidence that the new code ran. The tell
 was a number that should have changed and did not: cost. Before believing a live check, confirm it was
 live.
+
+## 23. A complete signature verifier, and no run that ever signed
+
+**What happened.** On the 28th this pass made the verifier refuse a forged signed trace (#15) and added
+`vigil audit verify --require-signature` and `vigil audit pubkey`. Today, deciding whether to ship a signed
+demo trace, I looked for where a run *creates* a signature. `KeychainSigner` existed, and so did
+`pick_signer()`, which nothing called. `Orchestrator.finish` sealed with `trace.seal(status)`, without a
+signer. An operator who provisioned a key in `~/.config/vigil/operator.key` would still have produced
+`key_kind: "none"` on every run, and the authorship story rested on a code path no run reached.
+
+The test isolation from #21 had a hole for this too: the seal's key paths are module constants computed
+at import, before any per-test `HOME` exists, so a test of key generation could have written the
+developer's real key. `tests/conftest.py` now points them into each test's temporary home.
+
+**The fix.** `build_run` picks the operator signer at the composition root, the orchestrator seals with
+it and declares the public key in `run_start` (inside the chain), a key readable by others is refused
+with the reason `seal_unsigned:insecure_key_mode`, and `vigil audit keygen` creates a key atomically at
+mode 600 and never replaces an existing one. Two signed offline runs are still byte-identical, because
+Ed25519 signatures are deterministic.
+
+**The lesson.** It is the #8/#18 pattern a third time: the half that is tested (verification) is
+complete, and the half that produces the input (signing) was never connected. To find it, start from the
+claim ("a run's author can be verified") and follow it to the line that would make it true.

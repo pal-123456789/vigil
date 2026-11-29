@@ -318,6 +318,13 @@ graph LR
 | Re-chain and re-seal a *signed* trace | Fails without the private key; checked with `vigil audit verify TRACE --pubkey KEY --require-signature` |
 | Seal made by a different key | `wrong_key`, naming both fingerprints |
 
+**Signing is automatic once a key exists** (`vigil audit keygen`, or `$VIGIL_OPERATOR_KEY`). Until 29 Nov
+the verifier above was complete and no run ever produced a signature: `Orchestrator.finish` sealed with no
+signer. Every run now seals with the operator key when one is present, declares that key's public half in
+`run_start` (inside the chain), and refuses a key readable by others (`seal_unsigned:insecure_key_mode`).
+Ed25519 signatures are deterministic, so two signed offline runs are still byte-identical
+(`tests/trace/test_runs_are_signed.py`).
+
 Each of these has a test (`tests/trace/test_signature_verification.py`). Verified behaviour, quoted from a run:
 
 ```text

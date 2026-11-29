@@ -135,6 +135,34 @@ class KeychainSigner:
         )
 
 
+def generate_operator_key(path: Path | None = None) -> KeychainSigner:
+    """Create a NEW operator Ed25519 key at ``path`` (default :data:`KEY_PATH`) and return its signer.
+
+    The private key is written as unencrypted PKCS#8 PEM, created with ``O_EXCL`` at mode 0600 in a
+    0700 directory, so it is never readable by anyone else for even an instant (the same reason
+    ``monitor.auth.ensure_token`` creates its token that way). An existing file is NEVER overwritten:
+    replacing a signing key silently would orphan every trace it signed. Raises ``FileExistsError``.
+    """
+    target = Path(path) if path is not None else KEY_PATH
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = Ed25519PrivateKey.generate()
+    pem = key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, pem)
+    finally:
+        os.close(fd)
+    signer = KeychainSigner.__new__(KeychainSigner)
+    signer._sk = key
+    signer._pk = key.public_key()
+    signer.fingerprint = fingerprint_of(signer.public_raw())
+    return signer
+
+
 def pick_signer(prefer_software: bool = False, passphrase: str | None = None) -> Any | None:
     """Choose a signer: the operator key if one exists, else software, else none.
 
@@ -244,6 +272,7 @@ __all__ = [
     "SoftwareSigner",
     "Verification",
     "fingerprint_of",
+    "generate_operator_key",
     "parse_public_key",
     "pick_signer",
     "resolve_verify_key",

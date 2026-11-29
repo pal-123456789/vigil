@@ -440,6 +440,41 @@ def audit_pubkey() -> None:
     typer.echo(f"fingerprint  {fingerprint_of(raw)}")
 
 
+@audit_app.command("keygen")
+def audit_keygen() -> None:
+    """Create the operator signing key, so every later run seals its trace with a signature.
+
+    Writes a new Ed25519 private key to ~/.config/vigil/operator.key (mode 600, created atomically) and
+    prints the PUBLIC half to publish. Refuses to overwrite an existing key: replacing a signing key
+    would orphan every trace it already signed. The private key never leaves that file.
+    """
+    import os
+
+    from vigil.security import seal
+
+    if os.environ.get(seal.KEY_ENV):
+        typer.secho(
+            f"${seal.KEY_ENV} is set and takes precedence over any key file; unset it to use a generated key",
+            fg=typer.colors.YELLOW,
+            err=True,
+        )
+    try:
+        signer = seal.generate_operator_key()
+    except FileExistsError:
+        typer.secho(
+            f"{seal.KEY_PATH} already exists; refusing to replace a signing key (`vigil audit pubkey` prints it)",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=1) from None
+    raw = signer.public_raw()
+    typer.echo(f"created      {seal.KEY_PATH}  (mode 600, never commit it)")
+    typer.echo(f"public key   {raw.hex()}")
+    typer.echo(f"fingerprint  {seal.fingerprint_of(raw)}")
+    typer.echo("every run now signs its seal; verify with:")
+    typer.echo(f"  vigil audit verify TRACE --pubkey {raw.hex()} --require-signature")
+
+
 # --------------------------------------------------------------------------- #
 # policy show                                                                  #
 # --------------------------------------------------------------------------- #

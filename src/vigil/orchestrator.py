@@ -355,7 +355,9 @@ class Orchestrator:
             "mode": getattr(trig, "mode", "offline") if trig is not None else "offline",
             "limits": {},
             "versions": {"vigil": "0.1.0", "policy": "pol-0.1.0", "prompts": "v1", "models": {}},
-            "pubkey": "",
+            # The public half of the key that will seal this trace ("" when unsigned), declared at the
+            # START, inside the chain, so the claim of authorship is itself tamper-evident.
+            "pubkey": _pubkey_hex(getattr(self.ctx, "signer", None)),
             "fixed_clock": bool(getattr(self.ctx.clock, "fixed", False)),
             "canon": "vigil-canon/2",
             "chain": "sha256-chain/1",
@@ -483,7 +485,8 @@ class Orchestrator:
         trace = self.ctx.trace
         if hasattr(trace, "seal"):
             try:
-                payload = trace.seal(status)
+                signer = getattr(self.ctx, "signer", None)
+                payload = trace.seal(status, signer=signer) if signer is not None else trace.seal(status)
                 summary = {
                     "run_id": self.ctx.run_id,
                     "status": status,
@@ -544,6 +547,16 @@ class Orchestrator:
             except Exception as exc:  # noqa: BLE001 - a badge must never stop a finish
                 self._status_failed(exc)
         return self.finish(status)
+
+
+def _pubkey_hex(signer: Any) -> str:
+    """The signer's raw public key as hex, or "" -- never raises (a run must start regardless)."""
+    if signer is None:
+        return ""
+    try:
+        return bytes(signer.public_raw()).hex()
+    except Exception:  # noqa: BLE001 - an unreadable public half is reported as no key
+        return ""
 
 
 def build_context(

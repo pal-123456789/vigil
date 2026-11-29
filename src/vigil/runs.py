@@ -56,6 +56,23 @@ class WiredRun:
         return await self.orchestrator.drive()
 
 
+def _operator_signer() -> tuple[Any, str]:
+    """``(signer, reason)``: the operator's Ed25519 signer, or ``None`` with why it is unsigned.
+
+    No key is the normal judge path and gives no reason: the seal records ``key_kind: "none"``. A key
+    that EXISTS but cannot be used is different -- the operator meant to sign -- so it is a reason on
+    the run instead of a silent downgrade. A group- or world-readable key is refused, never trusted.
+    """
+    from vigil.security.seal import pick_signer
+
+    try:
+        return pick_signer(), ""
+    except PermissionError:
+        return None, "seal_unsigned:insecure_key_mode"
+    except Exception:  # noqa: BLE001 - an unreadable key must not stop the review
+        return None, "seal_unsigned:key_unreadable"
+
+
 def vigil_home(settings: Any) -> Path:
     """The Vigil home for a run: ``Settings.home``, which ``load_settings`` fills from ``VIGIL_HOME``.
 
@@ -240,6 +257,14 @@ def build_run(
         store=store,
         deps=deps or ToolDeps(),
     )
+    # The seal signer. `pick_signer`, `KeychainSigner`, `vigil audit pubkey` and
+    # `audit verify --require-signature` all existed, and the orchestrator sealed with NO signer, so an
+    # operator who provisioned a key still produced unsigned traces. Chosen here, at the composition
+    # root, so every entry point signs the same way.
+    ctx.signer, unsigned = _operator_signer()
+    if unsigned:
+        ctx.reasons(unsigned)
+
     from vigil.dispatch import Dispatcher
 
     dispatcher = Dispatcher(ctx=ctx, registry=reg, policy=pol, store=store)

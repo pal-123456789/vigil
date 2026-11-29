@@ -409,7 +409,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 2,857 |
 | L5 | `cli`, `trigger`, `monitor`, `eval`, `shadow`, `demo` | 6,005 |
 
-**<!--V:modules-->104<!--/V:modules--> modules · <!--V:src_lines-->23,334<!--/V:src_lines--> lines · <!--V:tests-->1185<!--/V:tests--> tests · <!--V:test_lines-->15,653<!--/V:test_lines--> test lines**
+**<!--V:modules-->104<!--/V:modules--> modules · <!--V:src_lines-->23,439<!--/V:src_lines--> lines · <!--V:tests-->1190<!--/V:tests--> tests · <!--V:test_lines-->15,761<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -462,7 +462,7 @@ are the limits as they stand today, and each is marked in the trace at run time:
 | **`.vigil.toml` binds one limit so far** | **Fixed 29 Nov:** INIT now reads the file at the PR's **base** sha (the PR's own copy is never read), through the fail-closed loader, and records its digest. Before, `Trigger` had no `base_sha` field, so the file was never fetched. What binds today is the **comment cap** (`review.max_comments`, `budget.max_comments`, and the operator's `VIGIL_MAX_COMMENTS`, lowest wins, ACT and the policy engine reading the same number). The other sections are parsed, clamped and recorded but **not yet consumed** by a phase | `config_loaded{source, digest, present, fail_closed, overrides_rejected}` |
 | **A kill withdraws the staged review, except in one window** | **Fixed 29 Nov:** a kill after staging now deletes the pending review (`compensation_write` + `review_discarded{reason:"cancelled"}`), bounded by `compensation_timeout_s`, and the run reports `aborted`, not `done`. The stage tool notes the review id *write-ahead*, so a kill landing **during** the stage call is withdrawn too. **What remains:** a kill that cancels the HTTP request *before the forge's answer arrives* cannot know whether a review was created; that needs a reconcile-by-marker on the next run, which is not built. A failed withdrawal is recorded as `review_left_pending`, never hidden | `cancelled`, `compensation_write`, `review_discarded`, `run_end{status:"aborted", review_state:"discarded"}` |
 | **One policy rule is latent, one is a tripwire** | `R-DISCARD` cannot fire: no `discard_review` tool exists (a kill withdraws a staged review through the compensation path instead). `R-REVIEW-EVENT` is a tested tripwire for a future tool with an `event` argument. **Fixed 29 Nov:** `R-REPEAT` now receives the run's denied calls and keys them by argument *values* (it hashed the keys only); `R-EXEC-NOSANDBOX` is an allowlist (`docker`, `process`) and the context reports the sandbox actually attached instead of assuming `docker`. The fall-through is still DENY | `tests/policy/test_dead_rules.py`, `tests/policy/test_repeat_and_exec_rules.py` |
-| **The shipped trace is unsigned** | `key_kind: "none"`. Its seal proves integrity since sealing and never who sealed it. A signed trace can be checked with `vigil audit verify TRACE --pubkey KEY --require-signature`; none is shipped | `vigil audit verify` |
+| **The shipped trace is unsigned** | `key_kind: "none"`: the judge path has no key, so its seal proves integrity since sealing and never who sealed it. **Fixed 29 Nov:** runs now *use* an operator key when one exists. Before, `Orchestrator.finish` sealed with no signer, so even a provisioned key produced unsigned traces. `vigil audit keygen` creates one (mode 600, never overwritten), the trace declares its public key in `run_start`, and `vigil audit verify TRACE --pubkey KEY --require-signature` checks it. A key readable by others is refused and the run says `seal_unsigned:insecure_key_mode` | `seal{key_kind, sig, pubkey_fp}`, `run_start{pubkey}` |
 | **A dashboard kill of another process is a request** | It writes a kill file the run polls every 200 ms and answers `202 requested`, not `fired`. It only reaches runs with an unsealed trace on this host | `kill_requested` in that run's trace |
 
 **The important part:** missing rules can only *deny*, never allow. A partial policy table is safe
@@ -503,7 +503,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->104<!--/V:modules--> modules, <!--V:src_lines-->23,334<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->104<!--/V:modules--> modules, <!--V:src_lines-->23,439<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -515,7 +515,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->1185<!--/V:tests--> tests, <!--V:test_lines-->15,653<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->1190<!--/V:tests--> tests, <!--V:test_lines-->15,761<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

@@ -120,6 +120,9 @@ class RunContext:
         #: Optional commit-status surface (MOD-04 F12a). Injected so the orchestrator can
         #: publish progress without importing a forge, and so a test can substitute one.
         self.status_surface: Any = None
+        #: The operator's seal signer (``security.seal``), chosen by ``build_run``; ``None`` when no
+        #: operator key exists, which is the judge path: the trace is chained, sealed and unsigned.
+        self.signer: Any = None
         self.observers: list[Any] = list(observers or [])
         self.attempt = attempt
         self.trigger: Trigger | None = getattr(state, "trigger", None)

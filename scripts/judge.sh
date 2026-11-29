@@ -102,10 +102,30 @@ say "3. the audit trail, and a tampered trace"
 # --------------------------------------------------------------------------- #
 mkdir -p "$EV/audit"
 uv run --quiet vigil audit verify "$EV/review/run.jsonl" > "$EV/audit/verify.txt" 2>&1
-if grep -q '^OK' "$EV/audit/verify.txt"; then
-  ok "the produced trace verifies"
-else
+# Signing, end to end, on THIS machine: an EPHEMERAL operator key (generated here, used for one run,
+# never written to disk or shipped), a signed run, and the verifier -- which must accept the trace with
+# the matching public key and refuse it with any other. Only the PUBLIC key and the trace are kept.
+SIGN_DIR="$EV/audit/signed"; mkdir -p "$SIGN_DIR"
+gen_key() { uv run --quiet python -c 'import secrets; print(secrets.token_hex(32))'; }
+pub_of() { VIGIL_OPERATOR_KEY="$1" uv run --quiet vigil audit pubkey 2>/dev/null | awk '/^public key/{print $3}'; }
+EPHEMERAL="$(gen_key)"; OTHER_KEY="$(gen_key)"
+env -u ADAPTION_API_KEY -u OPENAI_API_KEY VIGIL_OPERATOR_KEY="$EPHEMERAL" timeout 240 \
+  uv run --quiet vigil run --repo fake:fx03 --pr 3 --mode offline --trace-dir "$SIGN_DIR" > "$SIGN_DIR/summary.txt" 2>&1
+SIGN_PUB="$(pub_of "$EPHEMERAL")"; OTHER_PUB="$(pub_of "$OTHER_KEY")"
+unset EPHEMERAL OTHER_KEY
+printf '%s\n' "$SIGN_PUB" > "$SIGN_DIR/public_key.txt"
+uv run --quiet vigil audit verify "$SIGN_DIR/run.jsonl" --pubkey "$SIGN_PUB" --require-signature \
+  > "$EV/audit/signed.txt" 2>&1; SIGNED_RC=$?
+uv run --quiet vigil audit verify "$SIGN_DIR/run.jsonl" --pubkey "$OTHER_PUB" --require-signature \
+  > "$EV/audit/signed_wrong_key.txt" 2>&1; WRONG_RC=$?
+if ! grep -q '^OK' "$EV/audit/verify.txt"; then
   bad "the produced trace does not verify"
+elif [ -z "$SIGN_PUB" ] || [ "$SIGNED_RC" -ne 0 ]; then
+  bad "a run signed with an ephemeral key did not verify with its own public key (see evidence/audit/signed.txt)"
+elif [ "$WRONG_RC" -eq 0 ]; then
+  bad "a signed trace verified with a DIFFERENT public key"
+else
+  ok "the produced trace verifies; a signed run verifies with its own key and is refused with another"
 fi
 uv run --quiet python scripts/demo_shots.py > "$EV/audit/demo_shots.txt" 2>&1 || true
 if grep -q 'BROKEN' "$EV/audit/demo_shots.txt"; then

@@ -44,6 +44,7 @@ class ActPhase(BasePhase):
         from vigil.verify.grounding import changed_lines_for, line_texts_for, verify_findings
 
         index = self._index(ctx)
+        review_cfg = ctx.repo_config().get("review") or {}
         # The last gate before posting: nothing ungrounded reaches a human's pull request.
         report = verify_findings(
             list(state.findings), index, changed_lines=changed_lines_for(pr), line_texts=line_texts_for(pr)
@@ -65,6 +66,10 @@ class ActPhase(BasePhase):
             # The same number the policy engine checks the staged review against (R-REVIEW-SIZE),
             # so composing within it can never be denied for size.
             max_comments=ctx.comment_cap(),
+            # `[review]` in .vigil.toml (or its defaults): noise limits on INLINE comments only; a
+            # finding kept out of the inline set still appears in the summary.
+            max_comments_per_file=_opt_int(review_cfg.get("max_comments_per_file")),
+            min_severity_inline=str(review_cfg.get("min_severity_inline") or "") or None,
         )
         if unanchored:
             ctx.reasons(f"unanchored:{len(unanchored)}")
@@ -135,6 +140,10 @@ class ActPhase(BasePhase):
 
         pr = ctx.state.pr
         return build_commentable(list(getattr(pr, "files", []) or [])) if pr is not None else None
+
+
+def _opt_int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 __all__ = ["ActPhase"]

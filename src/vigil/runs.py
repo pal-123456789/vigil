@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from vigil.budget import Budget
 from vigil.cancel import CancelRegistry, CancelToken
 from vigil.clock import FixedClock, SystemClock
-from vigil.errors import ConfigError
+from vigil.errors import ConfigError, VigilError
 from vigil.models import BudgetLimits, Trigger
 from vigil.orchestrator import Orchestrator, build_context
 from vigil.phases import default_phases
@@ -54,6 +54,23 @@ class WiredRun:
 
     async def drive(self) -> Any:
         return await self.orchestrator.drive()
+
+
+class RunAlreadyRecorded(VigilError):
+    """A durable run for this exact head is already on record: reviewing it again would be a duplicate."""
+
+    def __init__(self, run_id: str, repo: str, pr: int, head_sha: str) -> None:
+        self.run_id = run_id
+        super().__init__(
+            f"{repo}#{pr} at {head_sha[:12] or '?'} already has a durable run on record ({run_id}); "
+            "one review per head -- nothing was done"
+        )
+
+
+def _forge_kind(forge: Any) -> str:
+    """``github`` for a GitHub client (or a wrapper around one), else ``fake``."""
+    inner = getattr(forge, "inner", forge)
+    return "github" if "github" in type(inner).__name__.lower() else "fake"
 
 
 def _operator_signer() -> tuple[Any, str]:
@@ -178,8 +195,16 @@ def build_run(
     store: Any = None,
     registry_of_cancels: CancelRegistry | None = None,
     gateway: Any = None,
+    durable: bool = False,
 ) -> WiredRun:
-    """Build a fully wired run. Deterministic when the mode asks for a fixed clock."""
+    """Build a fully wired run. Deterministic when the mode asks for a fixed clock.
+
+    ``durable=True`` opens ``$VIGIL_HOME/vigil.db`` and records the run there: a ``runs`` row,
+    a checkpoint per transition and the two-phase effects ledger for every write. That is what makes
+    a redelivered webhook or a restarted watcher refuse to review the same head twice (the row's
+    dedupe key is repo + PR + head + mode) and what a resume reads. Until 29 Nov no entry point passed
+    a store, so the ledger and the checkpoints existed only in tests.
+    """
     mode = getattr(trigger, "mode", "offline")
     if mode not in MODES:
         raise ConfigError("VIGIL_MODE", f"unknown mode {mode!r}")
@@ -207,6 +232,30 @@ def build_run(
     home = vigil_home(settings)
     path = Path(trace_path) if trace_path is not None else home / "traces" / f"{rid}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Durable mode: record the run BEFORE its trace is opened, so a head already on record is refused
+    # before anything is written for it.
+    owns_store = False
+    if durable and store is None:
+        from vigil.store.sqlite import RunExists, SqliteRunStore
+
+        store = SqliteRunStore.from_settings(settings, clock, path=home / "vigil.db")
+        owns_store = True
+        given = getattr(deps, "forge", None) if deps is not None else None
+        try:
+            store.create_run(
+                trigger,
+                limits_from_settings(settings),
+                trace_path=path,
+                forge=_forge_kind(given) if given is not None else "fake",
+                run_id=rid,
+            )
+        except RunExists as exc:
+            store.close()
+            # Exactly once per head: the same repo, PR, head and mode already has a run on record.
+            raise RunAlreadyRecorded(
+                rid, str(trigger.repo), int(trigger.pr), str(trigger.head_sha or "")
+            ) from exc
 
     from vigil.security.redact import Redactor
 
@@ -261,6 +310,7 @@ def build_run(
     # `audit verify --require-signature` all existed, and the orchestrator sealed with NO signer, so an
     # operator who provisioned a key still produced unsigned traces. Chosen here, at the composition
     # root, so every entry point signs the same way.
+    ctx.owns_store = owns_store
     ctx.signer, unsigned = _operator_signer()
     if unsigned:
         ctx.reasons(unsigned)
@@ -300,4 +350,4 @@ def build_run(
     )
 
 
-__all__ = ["MODES", "WiredRun", "build_run", "limits_from_settings", "vigil_home"]
+__all__ = ["MODES", "RunAlreadyRecorded", "WiredRun", "build_run", "limits_from_settings", "vigil_home"]

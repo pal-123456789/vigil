@@ -259,10 +259,9 @@ class RunContext:
         setting = getattr(self.settings, "max_comments", None)
         if isinstance(setting, int) and not isinstance(setting, bool):
             candidates.append(setting)
-        cfg = self.state.base_config or {}
         for section in ("review", "budget"):
-            value = (cfg.get(section) or {}).get("max_comments") if isinstance(cfg, dict) else None
-            if isinstance(value, int) and not isinstance(value, bool):
+            value = self._cfg_int(section, "max_comments")
+            if value is not None:
                 candidates.append(value)
         # Never below zero; zero itself is a legitimate "summary only, no inline comments".
         return max(0, min(candidates))
@@ -317,6 +316,46 @@ class RunContext:
             # container existed; it is now the kind of the sandbox actually attached, or "none".
             sandbox_kind=self._sandbox_kind(),
         )
+
+    def repo_config(self) -> dict[str, Any]:
+        """The effective repository configuration: the base branch's (already clamped by the loader),
+        else the built-in defaults. One accessor, so every phase reads the same values."""
+        cfg = self.state.base_config
+        if isinstance(cfg, dict) and cfg:
+            return cfg
+        cached = getattr(self, "_default_repo_cfg", None)
+        if cached is None:
+            from vigil.config import RepoConfig
+
+            cached = RepoConfig().model_dump(mode="json")
+            self._default_repo_cfg = cached
+        return cached
+
+    def _cfg_int(self, section: str, key: str) -> int | None:
+        value = (self.repo_config().get(section) or {}).get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def size_caps(self) -> tuple[int, int]:
+        """``(max_files, max_changed_lines)``: the lowest of the built-in ceiling, the operator's
+        ``VIGIL_MAX_FILES``/``VIGIL_MAX_CHANGED_LINES`` and ``[triggers]`` in ``.vigil.toml``.
+
+        GATHER used two hard-coded constants, so both the setting and the file were ignored.
+        """
+        files = [100, getattr(self.settings, "max_files", None), self._cfg_int("triggers", "max_files")]
+        lines = [
+            2_000,
+            getattr(self.settings, "max_changed_lines", None),
+            self._cfg_int("triggers", "max_changed_lines"),
+        ]
+        return (
+            max(0, min(v for v in files if isinstance(v, int))),
+            max(0, min(v for v in lines if isinstance(v, int))),
+        )
+
+    def ignored_paths(self) -> list[str]:
+        """``[paths] ignore`` globs: changed files the review skips (vendored code, lockfiles)."""
+        globs = (self.repo_config().get("paths") or {}).get("ignore") or []
+        return [str(g) for g in globs if isinstance(g, str) and g]
 
     def own_review_ids(self) -> list[str]:
         """Every review id this run staged, in order, once each."""

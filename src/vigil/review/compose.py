@@ -142,20 +142,35 @@ def build_review(
     budget_usd: float = 0.0,
     marker: str = "",
     max_comments: int = MAX_COMMENTS,
+    max_comments_per_file: int | None = None,
+    min_severity_inline: str | None = None,
 ) -> tuple["ReviewDraft", list["Finding"]]:
     """Build the draft and the findings that could not be anchored.
 
     Returns ``(draft, unanchored)``. The caller keeps the unanchored list so the summary can name
     them; silently dropping a finding because it could not be pinned would be the worst option.
+
+    ``max_comments_per_file`` and ``min_severity_inline`` come from ``[review]`` in ``.vigil.toml``.
+    A finding they keep out of the INLINE comments is not dropped: it stays in the summary, with the
+    unanchored ones, because a limit on noise must never become a limit on what the reader is told.
     """
     from vigil.models import ReviewComment, ReviewDraft
 
+    floor = SEVERITY_ORDER.get(str(min_severity_inline or "").lower())
+    per_file: dict[str, int] = {}
     anchored: list[ReviewComment] = []
     unanchored: list["Finding"] = []
     for f in sorted(findings, key=_sort_key):
         line = int(f.line or 0)
         side = str(f.side or "RIGHT")
+        if floor is not None and SEVERITY_ORDER.get(str(f.severity), 9) > floor:
+            unanchored.append(f)  # below the inline floor: summary only
+            continue
+        if max_comments_per_file is not None and per_file.get(f.path, 0) >= max(0, max_comments_per_file):
+            unanchored.append(f)  # this file already has its share of inline comments
+            continue
         if index is not None and line and index.can_comment(f.path, line, side):
+            per_file[f.path] = per_file.get(f.path, 0) + 1
             anchored.append(
                 ReviewComment(
                     path=f.path,

@@ -65,6 +65,13 @@ def run(
         Path | None, typer.Option(help="a checkout to test in the sandbox (with --sandbox)")
     ] = None,
     json_out: Annotated[bool, typer.Option("--json", help="print the summary as JSON")] = False,
+    durable: Annotated[
+        bool,
+        typer.Option(
+            "--durable",
+            help="record the run in $VIGIL_HOME/vigil.db: checkpoints, the effects ledger, one review per head",
+        ),
+    ] = False,
 ) -> None:
     """Run one review, from trigger to result."""
     from vigil.config import load_settings
@@ -113,6 +120,7 @@ def run(
             trigger=trigger,
             deps=deps,
             trace_path=((trace_dir / "run.jsonl") if trace_dir else None),
+            durable=durable,
         )
         # The kill-file channels (`~/.vigil/STOP` and `~/.vigil/kill/<run_id>`) are the ones that
         # need no server, no port and no protocol -- which is exactly why they matter. They are
@@ -784,6 +792,8 @@ def watch(
             ),
             deps=ToolDeps(forge=review_forge),
             trace_path=home / "traces" / f"watch-{request.pr}-{request.head_sha[:8]}.jsonl",
+            # Unattended: a restarted watcher must not review a head it already reviewed.
+            durable=True,
         )
         summary = await wired.drive()
         n = len(wired.ctx.state.findings)
@@ -1019,6 +1029,8 @@ def serve_webhook(
             ),
             deps=ToolDeps(forge=forge),
             trace_path=home / "traces" / f"webhook-{event.pr}-{event.head_sha[:8]}.jsonl",
+            # Unattended: a redelivered webhook must not review the same head twice.
+            durable=True,
         )
         summary = await wired.drive()
         n = len(wired.ctx.state.findings)

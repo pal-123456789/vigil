@@ -58,10 +58,17 @@ class InitPhase(BasePhase):
 
         patch: dict[str, Any] = {"base_sha": base_sha or None}
         reasons: list[str] = []
+        tightened: list[str] = []
         if load.present:
             # The effective, already-clamped configuration. Phases read limits from here (see
-            # RunContext.comment_cap), so a key the loader refused can never reach a decision.
+            # RunContext.comment_cap / size_caps / ignored_paths), so a key the loader refused can
+            # never reach a decision.
             patch["base_config"] = load.config.model_dump(mode="json")
+            # `[budget]` binds NOW, before any spend: lower-only, so a repository can make a run
+            # cheaper or shorter and never the opposite.
+            budget = getattr(ctx, "budget", None)
+            if budget is not None and hasattr(budget, "tighten"):
+                tightened = budget.tighten(load.config.budget.model_dump())
         if load.fail_closed:
             # An unusable file is not a reason to stop reviewing; it is a reason to do the least.
             patch["review_only"] = True
@@ -81,6 +88,7 @@ class InitPhase(BasePhase):
                 "fail_closed": load.fail_closed,
                 "sections": list(load.sections),
                 "overrides_rejected": list(load.overrides_rejected),
+                "budget_tightened": tightened,
             },
         )
         return self.ok(patch)

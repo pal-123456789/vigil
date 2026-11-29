@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from vigil.errors import (
     BudgetExhausted,
@@ -202,16 +202,20 @@ class Orchestrator:
         if store is None or not hasattr(store, "save_checkpoint"):
             return None
         try:
+            # The store's REAL signature. This called it with `seq=`, `state_json=` and
+            # `trace_seq=None` -- parameters it does not have, and None where it requires an int --
+            # so every checkpoint would have raised and been recorded as checkpoint_failed. Nothing
+            # noticed because no production run had a store (29 Nov).
             return str(
                 store.save_checkpoint(
-                    run_id=self.ctx.run_id,
-                    seq=self.state.visited.index(phase) if phase in self.state.visited else 0,
+                    self.ctx.run_id,
                     phase=phase,
                     next_phase=nxt,
+                    state=self.state.model_dump(mode="json"),
+                    trace_seq=max(0, int(getattr(self.ctx.trace, "seq", 0) or 0)),
+                    trace_head=str(getattr(self.ctx.trace, "head_hash", "") or "genesis"),
                     outcome=outcome.event,
-                    state_json=self.state.model_dump(mode="json"),
-                    trace_seq=None,
-                    trace_head=getattr(self.ctx.trace, "head_hash", None),
+                    budget=self.ctx.budget.snapshot().model_dump(mode="json"),
                 )
             )
         except Exception:  # a checkpoint failure must not lose the run's result
@@ -564,8 +568,42 @@ class Orchestrator:
                 }
         if summary is None:
             summary = {"run_id": self.ctx.run_id, "status": status, "seal": None, "reasons": list(st.reasons)}
+        self._record_final_status(status, summary)
         self._summary = summary
         return summary
+
+    #: The run's status vocabulary -> the store's (``runs.status`` CHECK constraint).
+    _STORE_STATUS: ClassVar[dict[str, str]] = {
+        "done": "completed",
+        "degraded": "degraded",
+        "needs_human": "needs_human",
+        "aborted": "aborted",
+        "failed": "failed",
+    }
+
+    def _record_final_status(self, status: str, summary: dict[str, Any]) -> None:
+        """Close the run's row in a durable store: final status, reasons, trace cursor, cost. Never raises."""
+        store = self.ctx.store
+        if store is None or not hasattr(store, "set_status"):
+            return
+        try:
+            trace = self.ctx.trace
+            store.set_status(
+                self.ctx.run_id,
+                self._STORE_STATUS.get(status, "failed"),
+                reasons=[str(r) for r in self.state.reasons],
+                phase=str(self.state.phase),
+                trace_seq=max(0, int(getattr(trace, "seq", 0) or 0)),
+                trace_head=str(getattr(trace, "head_hash", "") or ""),
+                cost_micros=round(float(self.ctx.budget.snapshot().cost_usd) * 1_000_000),
+            )
+        except Exception:  # noqa: BLE001 - the trace is the audit trail; the store is a resume aid
+            summary.setdefault("reasons", []).append("store_status_failed")
+        finally:
+            if bool(getattr(self.ctx, "owns_store", False)):
+                close = getattr(store, "close", None)
+                if callable(close):
+                    close()
 
     def finish_sync(self, status: str, reason: str = "") -> Any:
         """A synchronous finish, safe to call where awaiting is impossible (hard cancel).

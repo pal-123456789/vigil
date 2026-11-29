@@ -60,6 +60,27 @@ class Budget:
     def from_limits(cls, limits: BudgetLimits) -> "Budget":
         return cls(limits=limits)
 
+    def tighten(self, caps: dict[str, Any]) -> list[str]:
+        """Lower caps to ``caps`` where that is LOWER; never raise one. Returns the names lowered.
+
+        This is how ``[budget]`` in ``.vigil.toml`` binds: the loader already clamps the file to the
+        operator's ceilings, and this takes the minimum again, so a repository can only ever make a run
+        cheaper or shorter. Unknown names and non-numbers are ignored; a negative value is floored at 0.
+        """
+        update: dict[str, Any] = {}
+        for name, value in sorted((caps or {}).items()):
+            if name not in BudgetLimits.model_fields or value is None or isinstance(value, bool):
+                continue
+            if not isinstance(value, (int, float)):
+                continue
+            current = getattr(self.limits, name)
+            lowered = type(current)(max(0, value))
+            if lowered < current:
+                update[name] = lowered
+        if update:
+            self.limits = self.limits.model_copy(update=update)
+        return sorted(update)
+
     @classmethod
     def from_snapshot(cls, limits: BudgetLimits, snap: BudgetSnapshot) -> "Budget":
         """Rebuild from a checkpoint, so a resumed run cannot spend twice.

@@ -13,9 +13,27 @@ from vigil.phases.base import BasePhase
 if TYPE_CHECKING:
     from vigil.runtime import RunContext
 
-#: Beyond these the run escalates instead of pretending to review.
+#: The built-in CEILINGS. Beyond the effective caps (``RunContext.size_caps``: these, the operator's
+#: settings and ``[triggers]``, lowest wins) the run escalates instead of pretending to review.
 MAX_FILES = 100
 MAX_CHANGED_LINES = 2000
+
+
+def path_ignored(path: str, globs: list[str]) -> bool:
+    """Whether a changed file matches an ``[paths] ignore`` glob.
+
+    ``**/`` also matches at the repository root (``**/vendor/**`` covers ``vendor/x.py``), because
+    that is what a reader of the glob expects and what ``fnmatch`` alone would not do.
+    """
+    from fnmatch import fnmatchcase
+
+    clean = path.lstrip("/")
+    for glob in globs:
+        if fnmatchcase(clean, glob):
+            return True
+        if glob.startswith("**/") and fnmatchcase(clean, glob[3:]):
+            return True
+    return False
 
 
 class GatherPhase(BasePhase):
@@ -43,11 +61,21 @@ class GatherPhase(BasePhase):
         # is needed locally and is not something to smuggle through the trace.
         pr = await forge.get_pr(trig.repo, trig.pr)
         files = list(getattr(pr, "files", []) or [])
-        if len(files) > MAX_FILES:
+        # `[paths] ignore` (vendored code, minified bundles, lockfiles by default): skipped BEFORE the
+        # size caps and the analysis, and named in the trace, so "not reviewed" is never silent.
+        globs = ctx.ignored_paths()
+        ignored = [str(f.path) for f in files if path_ignored(str(getattr(f, "path", "")), globs)]
+        if ignored:
+            files = [f for f in files if str(f.path) not in set(ignored)]
+            pr = pr.model_copy(update={"files": files})
+        # The caps are the LOWEST of the built-in ceiling, the operator's setting and `[triggers]`.
+        # They were two constants, so neither the setting nor the file could lower them.
+        max_files, max_lines = ctx.size_caps()
+        if len(files) > max_files:
             return self.over_cap("files")
         additions = sum(int(getattr(f, "additions", 0) or 0) for f in files)
         deletions = sum(int(getattr(f, "deletions", 0) or 0) for f in files)
-        if additions + deletions > MAX_CHANGED_LINES:
+        if additions + deletions > max_lines:
             return self.over_cap("changed_lines")
         ci_state = "unknown"
         read_ci = ctx.new_call(
@@ -67,6 +95,7 @@ class GatherPhase(BasePhase):
                 "deletions": deletions,
                 "ci_state": ci_state,
                 "truncated": [],
+                "ignored": ignored[:50],
             },
         )
         patch = {

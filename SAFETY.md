@@ -4,7 +4,7 @@
 
 **Every guardrail, and the line of code that enforces it.**
 
-[← README](README.md) · [AGENT.md](AGENT.md) · [EVAL.md](EVAL.md)
+[← README](README.md) · [RUBRIC](docs/RUBRIC.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [OPERATIONS](docs/OPERATIONS.md) · [AGENT](AGENT.md) · [EVAL](EVAL.md) · [Docs index](docs/README.md)
 
 > *"We told the model to be careful" is an answer, and it is a weak one.*
 > This document only lists what the program **executes**.

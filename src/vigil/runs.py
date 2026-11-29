@@ -270,6 +270,13 @@ def build_run(
     if mode not in MODES:
         raise ConfigError("VIGIL_MODE", f"unknown mode {mode!r}")
 
+    # VIGIL_CHAOS: parsed FIRST, so a malformed spec is refused before anything is recorded or written.
+    # Declared and documented, and wired to nothing until 29 Nov: the chaos tests built their wrappers by
+    # hand, so "one environment variable injects a fault" was true only inside the test suite.
+    from vigil.reliability.chaos import parse_spec
+
+    chaos = parse_spec(str(getattr(settings, "chaos", "") or ""))
+
     # `offline` and `replay` use the fixed clock so two identical runs produce identical traces;
     # that is the property the replay claim rests on.
     fixed = mode in ("offline", "replay") or bool(getattr(settings, "fixed_clock", False))
@@ -375,6 +382,13 @@ def build_run(
         gateway = _build_gateway(mode=mode, settings=settings, budget=budget, home=home)
     if gateway is not None:
         deps.llm = gateway
+    if chaos:
+        from vigil.reliability.chaos import inject_into_gateway, wrap_forge
+
+        if chaos.llm and gateway is not None and callable(getattr(gateway, "_provider_call", None)):
+            inject_into_gateway(gateway, *chaos.llm)
+        if chaos.forge and getattr(deps, "forge", None) is not None:
+            deps.forge = wrap_forge(deps.forge, chaos)
     pol = policy or PolicyEngine()
 
     ctx = build_context(
@@ -396,6 +410,9 @@ def build_run(
     ctx.signer, unsigned = _operator_signer()
     if unsigned:
         ctx.reasons(unsigned)
+    if chaos:
+        # An injected run says so in its own result: a degraded run must never be mistaken for a real outage.
+        ctx.reasons("chaos_active")
 
     from vigil.dispatch import Dispatcher
 

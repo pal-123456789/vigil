@@ -1,4 +1,14 @@
-# Evidence — what each check proves, and where its limit is
+<div align="center">
+
+# Evidence
+
+**What each `make judge` check proves, and where its limit is.**
+
+[← README](../README.md) · [RUBRIC](../docs/RUBRIC.md) · [JUDGE](../docs/JUDGE.md) · [EVAL](../EVAL.md) · [Docs index](../docs/README.md)
+
+</div>
+
+---
 
 Generated into `evidence/` by `make judge` (`scripts/judge.sh`), which writes every check's raw output
 there and exits non-zero unless all of them pass. Regenerate with:
@@ -63,16 +73,18 @@ review body; the chain head is not.
 
 | | recall | precision | published |
 |---|---|---|---|
-| offline (deterministic) | 100% (2/2) | 100% (2/2) | 2 |
-| replay (+ the live model) | 100% (2/2) | 75% (3/4) | 4 |
+| offline (deterministic) | 100% (10/10) | 100% (10/10) | 10 |
+| replay (+ the live model's recorded answers) | 100% (10/10) | 91.7% (11/12) | 12 |
 
-Three fixtures: a SQL injection, a hardcoded credential, and a **clean control** with no defects — so
-inventing findings is measured too. Unlike the organizers' Trap Pack, this key is *in* the repository,
-because a precision figure a reader cannot re-derive is not evidence.
+Fourteen fixtures: ten with one labelled defect each (SQL built from strings, twice; `eval` on input;
+`shell=True`; `pickle.loads` on a request body; TLS verification off; a swallowed exception; three kinds
+of committed credential) and **four clean controls** with none, so inventing findings is measured too.
+Unlike the organizers' Trap Pack, this key is *in* the repository, because a precision figure a reader
+cannot re-derive is not evidence.
 
-*Limit:* two labelled defects is a demonstration, not a benchmark. The replay precision is 75% because the
-model reported one real issue the labels do not name (`is_admin` raising on a non-dict user); a corpus that
-scored that as correct would be marking its own homework.
+*Limit:* ten labelled defects is a demonstration, not a benchmark. The replay precision is 91.7% because
+the model reported one real issue the labels do not name (`is_admin` raising on a missing user, in fx03);
+a corpus that scored that as correct would be marking its own homework.
 
 ## 5. The tests — `tests/offline.txt`
 

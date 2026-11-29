@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="t d">
+  <title id="t">Vigil system overview</title>
+  <desc id="d">Three triggers feed admission control and the orchestrator. Every tool call passes through one dispatcher and the policy engine before it reaches the forge, the sandbox or the model gateway. The trace writer, the SQLite store and Mission Control observe every step, and the kill switch can stop any of it.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#7d8bb0"/>
+    </marker>
+    <marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#fb7185"/>
+    </marker>
+  </defs>
+  <style>
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .h{font-size:15px;font-weight:700;fill:#e6edf3}
+    .s{font-size:12px;fill:#9aa6bd}
+    .lane{font-size:12px;font-weight:700;letter-spacing:2px;fill:#5d6a8c}
+    .ln{stroke:#7d8bb0;stroke-width:1.6;fill:none}
+  </style>
+
+  <rect width="1200" height="640" rx="18" fill="#0b1020"/>
+  <rect x="0.5" y="0.5" width="1199" height="639" rx="18" fill="none" stroke="#222c4e"/>
+
+  <text x="36" y="44" class="sans" font-size="20" font-weight="800" fill="#e6edf3">System overview</text>
+  <text x="36" y="66" class="sans s">trigger → admission → orchestrator → one dispatcher → the outside world, with the receipt written first</text>
+
+  <!-- lane labels -->
+  <g class="sans lane">
+    <text x="36" y="104">TRIGGERS</text>
+    <text x="290" y="104">CONTROL</text>
+    <text x="612" y="104">THE ONLY DOOR</text>
+    <text x="930" y="104">EFFECTS</text>
+  </g>
+
+  <!-- triggers -->
+  <g class="sans">
+    <g transform="translate(36 120)">
+      <rect width="210" height="64" rx="12" fill="#121a33" stroke="#38bdf8"/>
+      <text x="16" y="28" class="h mono">vigil run</text>
+      <text x="16" y="48" class="s">one PR, on demand</text>
+    </g>
+    <g transform="translate(36 200)">
+      <rect width="210" height="64" rx="12" fill="#121a33" stroke="#38bdf8"/>
+      <text x="16" y="28" class="h mono">vigil watch</text>
+      <text x="16" y="48" class="s">polls; one review per head</text>
+    </g>
+    <g transform="translate(36 280)">
+      <rect width="210" height="64" rx="12" fill="#121a33" stroke="#38bdf8"/>
+      <text x="16" y="28" class="h mono">serve-webhook</text>
+      <text x="16" y="48" class="s">HMAC on raw bytes, dedup</text>
+    </g>
+  </g>
+
+  <!-- control -->
+  <g class="sans">
+    <g transform="translate(290 120)">
+      <rect width="270" height="64" rx="12" fill="#151b38" stroke="#818cf8"/>
+      <text x="16" y="28" class="h">Admission</text>
+      <text x="16" y="48" class="s">allow-list · rate limits · queue · size</text>
+    </g>
+    <g transform="translate(290 200)">
+      <rect width="270" height="144" rx="12" fill="#151b38" stroke="#818cf8"/>
+      <text x="16" y="28" class="h">Orchestrator</text>
+      <text x="16" y="48" class="s">state machine · nine phases</text>
+      <text x="16" y="66" class="s">budget charged at proposal</text>
+      <text x="16" y="84" class="s">checkpoint after every phase</text>
+      <text x="16" y="102" class="s">grounding gate on model output</text>
+      <text x="16" y="120" class="s">compensation on abort</text>
+    </g>
+  </g>
+
+  <!-- dispatcher -->
+  <g class="sans">
+    <g transform="translate(612 120)">
+      <rect width="270" height="224" rx="12" fill="#10213a" stroke="#2dd4bf" stroke-width="2"/>
+      <text x="16" y="30" class="h">Dispatcher</text>
+      <text x="16" y="50" class="s">every tool call, no exception</text>
+      <g class="mono" font-size="12" fill="#cfe9e5">
+        <text x="16" y="82">1  charge budget</text>
+        <text x="16" y="102">2  trace: proposed</text>
+        <text x="16" y="122">3  validate args (strict)</text>
+        <text x="16" y="142">4  policy, default DENY</text>
+        <text x="16" y="162">5  idempotency ledger</text>
+        <text x="16" y="182">6  kill check, last gate</text>
+        <text x="16" y="202">7  run → record → trace</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- effects -->
+  <g class="sans">
+    <g transform="translate(930 120)">
+      <rect width="234" height="64" rx="12" fill="#121a33" stroke="#7d8bb0"/>
+      <text x="16" y="28" class="h">Forge</text>
+      <text x="16" y="48" class="s mono">GitHub · Fake · Shadow</text>
+    </g>
+    <g transform="translate(930 200)">
+      <rect width="234" height="64" rx="12" fill="#121a33" stroke="#7d8bb0"/>
+      <text x="16" y="28" class="h">Sandbox</text>
+      <text x="16" y="48" class="s">no network · read-only · non-root</text>
+    </g>
+    <g transform="translate(930 280)">
+      <rect width="234" height="64" rx="12" fill="#121a33" stroke="#7d8bb0"/>
+      <text x="16" y="28" class="h">Model gateway</text>
+      <text x="16" y="48" class="s">retry · breaker · cassettes</text>
+    </g>
+  </g>
+
+  <!-- arrows: triggers to admission/orch -->
+  <path class="ln" d="M246 152 H290" marker-end="url(#a)"/>
+  <path class="ln" d="M246 232 H268 V160 H290" marker-end="url(#a)"/>
+  <path class="ln" d="M246 312 H268 V170" />
+  <path class="ln" d="M425 184 V200" marker-end="url(#a)"/>
+  <path class="ln" d="M560 272 H612" marker-end="url(#a)"/>
+  <path class="ln" d="M882 152 H930" marker-end="url(#a)"/>
+  <path class="ln" d="M882 232 H930" marker-end="url(#a)"/>
+  <path class="ln" d="M882 312 H930" marker-end="url(#a)"/>
+
+  <!-- observers band -->
+  <text x="36" y="404" class="sans lane">OBSERVED BY</text>
+  <g class="sans">
+    <g transform="translate(36 420)">
+      <rect width="360" height="92" rx="12" fill="#0f1a2e" stroke="#38bdf8"/>
+      <text x="16" y="30" class="h">Trace writer</text>
+      <text x="16" y="52" class="s">append-only JSONL · redacted, then hashed</text>
+      <text x="16" y="72" class="s mono">sha256(prev ‖ canon(body)) · Ed25519 seal</text>
+    </g>
+    <g transform="translate(420 420)">
+      <rect width="360" height="92" rx="12" fill="#0f1a2e" stroke="#818cf8"/>
+      <text x="16" y="30" class="h">Durable store (SQLite)</text>
+      <text x="16" y="52" class="s">checkpoints · effects ledger · leases</text>
+      <text x="16" y="72" class="s">one review per head · daily budget · resume</text>
+    </g>
+    <g transform="translate(804 420)">
+      <rect width="360" height="92" rx="12" fill="#0f1a2e" stroke="#2dd4bf"/>
+      <text x="16" y="30" class="h">Mission Control</text>
+      <text x="16" y="52" class="s">live phases, tool calls and cost over SSE</text>
+      <text x="16" y="72" class="s">verify any chain in one click</text>
+    </g>
+  </g>
+  <path class="ln" d="M747 344 V384 H216 V420" marker-end="url(#a)" stroke-dasharray="4 4"/>
+  <path class="ln" d="M747 384 H600 V420" marker-end="url(#a)" stroke-dasharray="4 4"/>
+  <path class="ln" d="M747 384 H984 V420" marker-end="url(#a)" stroke-dasharray="4 4"/>
+
+  <!-- kill switch -->
+  <g class="sans" transform="translate(36 540)">
+    <rect width="1128" height="68" rx="12" fill="#1d1426" stroke="#fb7185" stroke-width="2"/>
+    <text x="20" y="30" class="h" fill="#ffd0d8">Kill switch</text>
+    <text x="20" y="52" class="s" fill="#f5a9b6">CLI · dashboard button · STOP latch · kill file → one cancel token → checked before every handler, every retry and every sleep</text>
+    <text x="1108" y="40" text-anchor="end" class="mono" font-size="13" fill="#fb7185">stop + withdraw what it staged</text>
+  </g>
+  <path d="M984 540 V512" stroke="#fb7185" stroke-width="1.6" fill="none" marker-end="url(#ak)"/>
+</svg>

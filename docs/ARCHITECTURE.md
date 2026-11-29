@@ -1,7 +1,20 @@
-# Vigil — architecture
+<div align="center">
 
-How a pull request becomes one review, what can stop it, and where every guarantee is enforced. Each
-diagram is drawn from the code, and each section names the file to read next.
+# ARCHITECTURE.md
+
+**How a pull request becomes one review, what can stop it, and where every guarantee is enforced.**
+
+[← README](../README.md) · [RUBRIC](RUBRIC.md) · [OPERATIONS](OPERATIONS.md) · [AGENT](../AGENT.md) · [SAFETY](../SAFETY.md) · [EVAL](../EVAL.md) · [Docs index](README.md)
+
+</div>
+
+---
+
+<p align="center"><img src="img/system.svg" alt="System overview: triggers, admission, the orchestrator, the single dispatcher, the forge, sandbox and model gateway, observed by the trace writer, the durable store and Mission Control, with the kill switch reaching all of it" width="100%"></p>
+
+Each diagram below is drawn from the code, and each section names the file to read next. The figures
+are hand-written SVG in [`img/`](img); the diagrams in the sections are Mermaid, so GitHub renders them
+from text and they can be reviewed in a diff.
 
 - [1. The system in one picture](#1-the-system-in-one-picture)
 - [2. The run: a state machine with exits](#2-the-run-a-state-machine-with-exits)

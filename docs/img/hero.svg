@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-labelledby="t d">
+  <title id="t">Vigil</title>
+  <desc id="d">Vigil reviews a pull request through nine phases, proves every finding against the diff, posts one COMMENT review, and never merges.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a0f1e"/>
+      <stop offset="1" stop-color="#111a33"/>
+    </linearGradient>
+    <linearGradient id="rail" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="0.55" stop-color="#818cf8"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.18" cy="0.3" r="0.5">
+      <stop offset="0" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1c2647" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <style>
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  </style>
+
+  <rect width="1200" height="380" rx="20" fill="url(#bg)"/>
+  <rect width="1200" height="380" rx="20" fill="url(#grid)" opacity="0.55"/>
+  <rect width="1200" height="380" rx="20" fill="url(#glow)"/>
+  <rect x="0.5" y="0.5" width="1199" height="379" rx="20" fill="none" stroke="#25305a"/>
+
+  <!-- eye mark -->
+  <g transform="translate(70 70)">
+    <circle cx="44" cy="44" r="44" fill="#0f1730" stroke="#38bdf8" stroke-width="2"/>
+    <path d="M10 44 Q44 10 78 44 Q44 78 10 44 Z" fill="none" stroke="#e6edf3" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="44" cy="44" r="12" fill="#38bdf8"/>
+    <circle cx="48" cy="40" r="4" fill="#0a0f1e"/>
+  </g>
+
+  <text x="182" y="118" class="sans" font-size="64" font-weight="800" fill="#e6edf3" letter-spacing="-1">Vigil</text>
+  <text x="184" y="150" class="sans" font-size="20" fill="#9aa6bd">An autonomous pull-request reviewer that reviews, proves, and never merges.</text>
+
+  <!-- phase rail -->
+  <rect x="70" y="212" width="1060" height="4" rx="2" fill="url(#rail)"/>
+  <g class="mono" font-size="13" fill="#e6edf3" text-anchor="middle">
+    <g transform="translate(110 214)"><circle r="9" fill="#0a0f1e" stroke="#38bdf8" stroke-width="3"/><text y="34">INIT</text></g>
+    <g transform="translate(234 214)"><circle r="9" fill="#0a0f1e" stroke="#4fb3f6" stroke-width="3"/><text y="34">PLAN</text></g>
+    <g transform="translate(358 214)"><circle r="9" fill="#0a0f1e" stroke="#60a5fa" stroke-width="3"/><text y="34">GATHER</text></g>
+    <g transform="translate(482 214)"><circle r="9" fill="#0a0f1e" stroke="#6f9cf8" stroke-width="3"/><text y="34">ANALYZE</text></g>
+    <g transform="translate(606 214)"><circle r="9" fill="#0a0f1e" stroke="#818cf8" stroke-width="3"/><text y="34">VERIFY</text></g>
+    <g transform="translate(730 214)"><circle r="9" fill="#0a0f1e" stroke="#6ea6e6" stroke-width="3"/><text y="34">ACT</text></g>
+    <g transform="translate(854 214)"><circle r="9" fill="#0a0f1e" stroke="#4cbfd2" stroke-width="3"/><text y="34">SUMMARIZE</text></g>
+    <g transform="translate(978 214)"><circle r="9" fill="#2dd4bf" stroke="#2dd4bf" stroke-width="3"/><text y="34">DONE</text></g>
+    <g transform="translate(1090 214)"><circle r="9" fill="#0a0f1e" stroke="#fb7185" stroke-width="3"/><text y="34" fill="#fb7185">ABORTED</text></g>
+  </g>
+
+  <!-- property pills -->
+  <g class="sans" font-size="15" font-weight="600">
+    <g transform="translate(70 296)">
+      <rect width="250" height="44" rx="22" fill="#0f1a2e" stroke="#2dd4bf"/>
+      <circle cx="24" cy="22" r="6" fill="#2dd4bf"/>
+      <text x="40" y="27" fill="#d7fbf5">Policy as code · default DENY</text>
+    </g>
+    <g transform="translate(338 296)">
+      <rect width="262" height="44" rx="22" fill="#121a35" stroke="#818cf8"/>
+      <circle cx="24" cy="22" r="6" fill="#818cf8"/>
+      <text x="40" y="27" fill="#e0e3ff">Every finding proven on the diff</text>
+    </g>
+    <g transform="translate(618 296)">
+      <rect width="250" height="44" rx="22" fill="#1d1426" stroke="#fb7185"/>
+      <circle cx="24" cy="22" r="6" fill="#fb7185"/>
+      <text x="40" y="27" fill="#ffe1e6">Kill stops it, and withdraws</text>
+    </g>
+    <g transform="translate(886 296)">
+      <rect width="244" height="44" rx="22" fill="#0f1a2e" stroke="#38bdf8"/>
+      <circle cx="24" cy="22" r="6" fill="#38bdf8"/>
+      <text x="40" y="27" fill="#dff3ff">Hash-chained, sealed trace</text>
+    </g>
+  </g>
+</svg>

@@ -20,6 +20,7 @@ already has: the orchestrator holds a provider and a forge, not a socket.
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -113,17 +114,20 @@ class ChaosForge:
     the run must classify it rather than crash.
     """
 
-    def __init__(self, inner: Any, *faults: tuple[str, Fault]) -> None:
+    def __init__(self, inner: Any, *faults: tuple[str, Fault], only_faulted: bool = False) -> None:
         self.inner = inner
         self.faults: dict[str, list[Fault]] = {}
         for method, fault in faults:
             self.faults.setdefault(method, []).append(fault)
         self.log = ChaosLog()
+        #: Leave every method WITHOUT a fault exactly as it is. The run wiring (VIGIL_CHAOS) sets this, so
+        #: an injected run differs from a normal one only where the operator asked for a fault.
+        self.only_faulted = only_faulted
 
     def __getattr__(self, name: str) -> Any:
         """Wrap every callable method, so a fault can be attached to any of them by name."""
         target = getattr(self.inner, name)
-        if not callable(target):
+        if not callable(target) or (self.only_faulted and name not in self.faults):
             return target
 
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -139,6 +143,106 @@ class ChaosForge:
             return result
 
         return wrapper
+
+
+# --------------------------------------------------------------------------- #
+# VIGIL_CHAOS: the same faults, injected into a real run by one setting
+# --------------------------------------------------------------------------- #
+#: ``VIGIL_CHAOS`` is a comma-separated list of ``target[:kind][@nth[xcount]]``:
+#:
+#: * ``target`` -- ``llm`` (every model attempt, cassette hits included) or ``forge.<method>``;
+#: * ``kind``   -- ``transient`` (503, retried; the default), ``ratelimit`` (429) or ``permanent`` (404);
+#: * ``nth``    -- the 1-based call that fails first, ``0`` for every call (the default is 1);
+#: * ``count``  -- how many consecutive calls fail (default 1).
+#:
+#: ``llm:permanent@0`` is a model outage; ``llm@1x2`` is two transient blips; ``forge.get_pr:ratelimit``
+#: is a throttled forge. Deterministic like every fault here, so an injected run is reproducible.
+CHAOS_KINDS: dict[str, type[BaseException]] = {
+    "transient": TransientError,
+    "ratelimit": RateLimited,
+    "permanent": PermanentError,
+}
+_CHAOS_ITEM = re.compile(
+    r"^(?P<target>llm|forge\.[a-z_][a-z0-9_]*)(?::(?P<kind>[a-z]+))?(?:@(?P<nth>\d+)(?:x(?P<count>\d+))?)?$"
+)
+
+
+@dataclass
+class ChaosPlan:
+    """A parsed ``VIGIL_CHAOS``: the model faults and the forge faults, by method."""
+
+    llm: list[Fault] = field(default_factory=list)
+    forge: list[tuple[str, Fault]] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return bool(self.llm or self.forge)
+
+
+def parse_spec(spec: str) -> ChaosPlan:
+    """Parse ``VIGIL_CHAOS``. A malformed item is a :class:`ConfigError`, refused before the run starts.
+
+    Refusing is the point: a typo that silently injected nothing would produce a run that "survived chaos"
+    for the trivial reason that there was none.
+    """
+    from vigil.errors import ConfigError
+
+    plan = ChaosPlan()
+    for raw in (part.strip() for part in spec.split(",")):
+        if not raw:
+            continue
+        match = _CHAOS_ITEM.match(raw)
+        if match is None:
+            raise ConfigError(
+                "VIGIL_CHAOS", f"cannot parse {raw[:40]!r} (expected target[:kind][@nth[xcount]])"
+            )
+        kind = match.group("kind") or "transient"
+        if kind not in CHAOS_KINDS:
+            raise ConfigError(
+                "VIGIL_CHAOS", f"unknown fault kind {kind[:20]!r} (one of {sorted(CHAOS_KINDS)})"
+            )
+        nth = int(match.group("nth") or 1)
+        count = max(1, int(match.group("count") or 1))
+        fault = Fault(nth=nth, count=count, error=CHAOS_KINDS[kind])
+        target = match.group("target")
+        if target == "llm":
+            plan.llm.append(fault)
+        else:
+            plan.forge.append((target.split(".", 1)[1], fault))
+    return plan
+
+
+def inject_into_gateway(gateway: Any, *faults: Fault) -> ChaosLog:
+    """Make the gateway's single ATTEMPT fail on schedule.
+
+    The seam is ``_provider_call``: one attempt, inside the retry loop and the circuit breaker, and in
+    front of the cassette. Wrapping the provider instead would do nothing in ``replay`` mode, where every
+    answer comes from a cassette and the provider is never called -- a fault that only fires in one mode
+    is a fault a demo cannot show.
+    """
+    log = ChaosLog()
+    original = gateway._provider_call
+
+    async def attempt(model: str, req: Any, max_tokens: int, cancel: Any) -> Any:
+        log.record_call()
+        for fault in faults:
+            if fault.fires():
+                error = fault.build("llm")
+                log.record_fault(error)
+                raise error
+        return await original(model, req, max_tokens, cancel)
+
+    gateway._provider_call = attempt
+    return log
+
+
+def wrap_forge(forge: Any, plan: ChaosPlan) -> Any:
+    """Wrap ``forge`` so only the methods ``plan`` names can fail. An unknown method is refused."""
+    from vigil.errors import ConfigError
+
+    for method, _fault in plan.forge:
+        if not callable(getattr(forge, method, None)):
+            raise ConfigError("VIGIL_CHAOS", f"the forge has no method {method[:40]!r}")
+    return ChaosForge(forge, *plan.forge, only_faulted=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -210,11 +314,16 @@ def assert_recovered(
 
 
 __all__ = [
+    "CHAOS_KINDS",
     "Cancelled",
     "ChaosForge",
     "ChaosLog",
+    "ChaosPlan",
     "ChaosProvider",
     "Fault",
     "Recovery",
     "assert_recovered",
+    "inject_into_gateway",
+    "parse_spec",
+    "wrap_forge",
 ]

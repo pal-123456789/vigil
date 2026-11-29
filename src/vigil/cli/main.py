@@ -56,6 +56,25 @@ def _fail(exc: Exception) -> None:
     raise typer.Exit(code=1)
 
 
+def _latest_trace_path(trace_dir: Path) -> Path:
+    """``<dir>/run.jsonl`` for this run; a previous trace there is moved aside, never overwritten.
+
+    Every doc verifies ``traces/run.jsonl``, so that name means "the latest run". Reusing it used to reopen
+    the previous run's SEALED trace and die with a ``SealedError`` traceback on the second ``vigil run`` a
+    new user typed. A trace is evidence: the old one becomes ``run.1.jsonl`` (then ``.2``, ...), and the
+    operator is told where it went.
+    """
+    target = trace_dir / "run.jsonl"
+    if target.exists() and target.stat().st_size > 0:
+        n = 1
+        while (trace_dir / f"run.{n}.jsonl").exists():
+            n += 1
+        kept = trace_dir / f"run.{n}.jsonl"
+        target.rename(kept)
+        typer.echo(f"previous trace kept as {kept}", err=True)  # stderr: --json output stays parseable
+    return target
+
+
 # --------------------------------------------------------------------------- #
 # run                                                                          #
 # --------------------------------------------------------------------------- #
@@ -141,7 +160,7 @@ def run(
             settings=settings,
             trigger=trigger,
             deps=deps,
-            trace_path=((trace_dir / "run.jsonl") if trace_dir else None),
+            trace_path=(_latest_trace_path(trace_dir) if trace_dir else None),
             durable=durable,
         )
         # The kill-file channels (`~/.vigil/STOP` and `~/.vigil/kill/<run_id>`) are the ones that
@@ -673,7 +692,7 @@ def kill(
     )
     note = stop_path(home) if (latch and stop_path(home).exists()) else None
     if note is not None:
-        typer.echo(f"latch      {note}   (remove with `vigil kill --clear-latch`)")
+        typer.echo(f"latch      {note}   (remove with `vigil clear-latch`)")
     typer.echo(f"reason     {reason[:200]}")
     if wait:
         typer.echo("waiting for the process to exit…")

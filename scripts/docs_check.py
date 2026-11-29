@@ -193,11 +193,118 @@ def count_tests() -> int:
 
 def load_docs() -> dict[str, str]:
     out: dict[str, str] = {}
-    for name in ("README.md", "AGENT.md", "SAFETY.md", "EVAL.md"):
+    for name in ("README.md", "AGENT.md", "SAFETY.md", "EVAL.md", "docs/RUBRIC.md", "docs/OPERATIONS.md"):
         path = ROOT / name
         if path.exists():
             out[name] = path.read_text()
     return out
+
+
+# --------------------------------------------------------------------------- #
+# links, anchors, figures and the settings reference                          #
+# --------------------------------------------------------------------------- #
+#: Every reader-facing markdown file. `evidence/` is generated (its README is a copy of docs/EVIDENCE.md
+#: written by judge.sh) and `tests/trap_pack/` is the organizers' material, so neither is ours to lint.
+def reader_docs() -> list[Path]:
+    found = [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"), *(ROOT / "site").glob("*.md")]
+    return sorted(p for p in found if p.is_file())
+
+
+FENCE_RE = re.compile(r"(?ms)^\s*(```|~~~).*?^\s*\1[ \t]*$")
+LINK_RE = re.compile(r"!?\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|<img\s[^>]*?src=\"([^\"]+)\"")
+HEADING_RE = re.compile(r"(?m)^(#{1,6})\s+(.+?)\s*#*\s*$")
+HTML_ID_RE = re.compile(r"""\b(?:id|name)=["']([^"']+)["']""")
+
+
+def github_slug(heading: str) -> str:
+    """The anchor GitHub generates for a heading: lower-case, punctuation and emoji dropped, spaces to -."""
+    text = re.sub(r"<[^>]+>", "", heading)  # inline html
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # links keep their text
+    text = text.replace("`", "").strip().lower()
+    text = re.sub(r"[^\w\- ]", "", text)
+    return text.replace(" ", "-")
+
+
+def anchors_of(text: str) -> set[str]:
+    body = FENCE_RE.sub("", text)
+    seen: dict[str, int] = {}
+    out: set[str] = set()
+    for match in HEADING_RE.finditer(body):
+        slug = github_slug(match.group(2))
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        out.add(slug if n == 0 else f"{slug}-{n}")
+    out.update(HTML_ID_RE.findall(body))
+    return out
+
+
+def check_links() -> int:
+    """Every relative link, image and anchor in every reader-facing document resolves.
+
+    A README is the first thing a judge clicks through. A dead link there costs more than its size
+    suggests, because it is read as "nobody checked" -- and until 29 Nov, nobody did.
+    """
+    n = 0
+    cache: dict[Path, set[str]] = {}
+    for doc in reader_docs():
+        text = doc.read_text(encoding="utf-8")
+        for match in LINK_RE.finditer(FENCE_RE.sub("", text)):
+            target = match.group(1) or match.group(2)
+            if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I):  # http:, https:, mailto:
+                continue
+            n += 1
+            path_part, _, anchor = target.partition("#")
+            dest = (doc.parent / path_part).resolve() if path_part else doc
+            rel = doc.relative_to(ROOT)
+            if not dest.exists():
+                failures.append(f"{rel}: link to {target!r} -- no such file")
+                continue
+            if anchor and dest.suffix == ".md":
+                if dest not in cache:
+                    cache[dest] = anchors_of(dest.read_text(encoding="utf-8"))
+                if anchor not in cache[dest]:
+                    failures.append(f"{rel}: link to {target!r} -- no heading with anchor #{anchor}")
+    return n
+
+
+def check_figures() -> int:
+    """Every figure in docs/img is well-formed SVG with a viewBox, a title, and at least one reader."""
+    import xml.etree.ElementTree as ET
+
+    figures = sorted((ROOT / "docs" / "img").glob("*.svg"))
+    corpus = "\n".join(p.read_text(encoding="utf-8") for p in reader_docs())
+    for svg in figures:
+        rel = svg.relative_to(ROOT)
+        try:
+            root = ET.fromstring(svg.read_text(encoding="utf-8"))
+        except ET.ParseError as exc:
+            failures.append(f"{rel}: not well-formed SVG ({exc})")
+            continue
+        if root.get("viewBox") is None:
+            failures.append(f"{rel}: no viewBox, so it cannot scale with the page")
+        if root.find("{http://www.w3.org/2000/svg}title") is None:
+            failures.append(f"{rel}: no <title>, so a screen reader announces nothing")
+        if f"img/{svg.name}" not in corpus:
+            failures.append(f"{rel}: no document shows this figure")
+    return len(figures)
+
+
+def check_settings_reference() -> int:
+    """docs/OPERATIONS.md names every setting the code declares, by the variable an operator sets."""
+    ops = ROOT / "docs" / "OPERATIONS.md"
+    if not ops.exists():
+        failures.append("docs/OPERATIONS.md: missing (it is the settings reference)")
+        return 0
+    text = ops.read_text(encoding="utf-8")
+    from vigil.config import Settings
+
+    n = 0
+    for name, field in Settings.model_fields.items():
+        alias = field.validation_alias if isinstance(field.validation_alias, str) else f"VIGIL_{name.upper()}"
+        n += 1
+        if f"`{alias}`" not in text:
+            failures.append(f"docs/OPERATIONS.md: setting {alias} is declared in config.py but not documented")
+    return n
 
 
 #: Whether to correct stale generated values instead of failing. Off by default: the gate runs the
@@ -311,8 +418,14 @@ def main() -> int:
     if "README.md" in docs and "not run" not in docs["README.md"]:
         failures.append("README.md: does not say that tests are NOT run when the sandbox is absent")
 
+    # ---- links, anchors, figures, settings ----------------------------------
+    n_links = check_links()
+    n_figures = check_figures()
+    n_settings = check_settings_reference()
+
     # ---- report -------------------------------------------------------------
     print(f"docs-check: {checks} comparisons")
+    print(f"  {n_links} relative links resolved, {n_figures} figures, {n_settings} settings documented")
     print(f"  {n_modules} modules, {n_lines} lines, {n_tests} tests, {n_test_files} test files")
     print(f"  {len(RULES)} policy rules, {len(TRANSITIONS)} transitions, {len(REQUIRED_DATA)} event kinds")
     if failures:

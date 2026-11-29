@@ -188,9 +188,9 @@ _ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TOML_POSITION = re.compile(r"\(at line (\d+), column (\d+)\)")
 _UNSAFE_TEXT = re.compile(r"[^A-Za-z0-9_.:@-]")
 
-# ``VIGIL_OPERATOR_KEY`` / ``VIGIL_OPERATOR_KEY_FILE`` are deliberately absent:
-# MOD-00 §9 and MOD-10 §9 say the runner never reads them; only ``vigil approve``
-# does, straight from ``os.environ``.
+# ``VIGIL_OPERATOR_KEY`` / ``VIGIL_OPERATOR_KEY_FILE`` are deliberately absent
+# (MOD-00 §9, MOD-10 §9): the runner never takes a signing key from the environment.
+# The operator key is a mode-600 file, created by ``vigil audit keygen``.
 
 # --------------------------------------------------------------------------- #
 # shared field types                                                          #

@@ -1,4 +1,14 @@
-# TAKES.md — the rehearsal protocol and the take log
+<div align="center">
+
+# TAKES.md
+
+**The rehearsal protocol and the take log.**
+
+[← README](../../README.md) · [DEMO](../../DEMO.md) · [Shot list](SHOTLIST.md) · [Captions](CAPTIONS.srt) · [Docs index](../README.md)
+
+</div>
+
+---
 
 A demo is filmed once and judged on that one take. This file exists so the take is **planned, logged and
 checkable** rather than "we recorded it and it looked fine".

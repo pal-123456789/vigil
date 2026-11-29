@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-labelledby="t d">
+  <title id="t">The hash-chained, sealed trace</title>
+  <desc id="d">Each event is redacted, canonicalised with the vigil-canon/2 profile, and hashed together with the previous event's hash, so editing any line breaks the chain at that line. The final seal records the head hash, the event count and an Ed25519 signature; with an operator key the public half is declared inside the chain, so a verifier can check authorship as well as integrity.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#38bdf8"/></marker>
+  </defs>
+  <style>
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .k{font-size:13px;font-weight:700;fill:#e6edf3}
+    .f{font-size:11px;fill:#9aa6bd}
+    .hx{font-size:11px;fill:#7dd3fc}
+  </style>
+  <rect width="1200" height="470" rx="18" fill="#0b1020"/>
+  <rect x="0.5" y="0.5" width="1199" height="469" rx="18" fill="none" stroke="#222c4e"/>
+  <text x="36" y="46" class="sans" font-size="20" font-weight="800" fill="#e6edf3">The trace is the receipt</text>
+  <text x="36" y="68" class="sans" font-size="12" fill="#9aa6bd">append-only JSONL · one line per event · each line commits to every line before it</text>
+
+  <!-- pipeline per event -->
+  <g class="sans" transform="translate(36 92)">
+    <rect width="1128" height="54" rx="12" fill="#0f1a2e" stroke="#25305a"/>
+    <g class="mono" font-size="13">
+      <text x="20" y="33" fill="#e6edf3">event</text>
+      <text x="80" y="33" fill="#5d6a8c">→</text>
+      <text x="104" y="33" fill="#fda4af">redact secrets</text>
+      <text x="230" y="33" fill="#5d6a8c">→</text>
+      <text x="254" y="33" fill="#c4b5fd">canon (vigil-canon/2)</text>
+      <text x="436" y="33" fill="#5d6a8c">→</text>
+      <text x="460" y="33" fill="#7dd3fc">hash = sha256(prev ‖ canon(body))</text>
+      <text x="738" y="33" fill="#5d6a8c">→</text>
+      <text x="762" y="33" fill="#99f6e4">append + fsync</text>
+    </g>
+    <text x="1108" y="33" text-anchor="end" class="sans" font-size="11" fill="#9aa6bd">sorted keys · 6-dp floats · NaN refused</text>
+  </g>
+
+  <!-- chain blocks: x=36 + i*188, w=164 -->
+  <g class="sans">
+    <g transform="translate(36 176)"><rect width="164" height="118" rx="12" fill="#121a33" stroke="#38bdf8"/><text x="14" y="26" class="f mono">genesis</text><text x="14" y="50" class="k">chain anchor</text><text x="14" y="78" class="f">prev</text><text x="14" y="96" class="hx mono">sha256(genesis)</text></g>
+    <g transform="translate(224 176)"><rect width="164" height="118" rx="12" fill="#121a33" stroke="#38bdf8"/><text x="14" y="26" class="f mono">seq 0</text><text x="14" y="50" class="k mono">run_start</text><text x="14" y="78" class="f">trigger · mode · pubkey</text><text x="14" y="96" class="hx mono">h0 = H(g ‖ e0)</text></g>
+    <g transform="translate(412 176)"><rect width="164" height="118" rx="12" fill="#121a33" stroke="#38bdf8"/><text x="14" y="26" class="f mono">seq 1</text><text x="14" y="50" class="k mono">phase_enter</text><text x="14" y="78" class="f">INIT</text><text x="14" y="96" class="hx mono">h1 = H(h0 ‖ e1)</text></g>
+    <g transform="translate(600 176)"><rect width="164" height="118" rx="12" fill="#121a33" stroke="#38bdf8"/><text x="14" y="26" class="f mono">seq 2</text><text x="14" y="50" class="k mono">tool_call</text><text x="14" y="78" class="f">proposed · get_diff</text><text x="14" y="96" class="hx mono">h2 = H(h1 ‖ e2)</text></g>
+    <g transform="translate(788 176)"><rect width="164" height="118" rx="12" fill="#121a33" stroke="#38bdf8"/><text x="14" y="26" class="f mono">seq N</text><text x="14" y="50" class="k mono">run_end</text><text x="14" y="78" class="f">status · cost</text><text x="14" y="96" class="hx mono">hN = H(hN-1 ‖ eN)</text></g>
+    <g transform="translate(976 168)"><rect width="188" height="134" rx="14" fill="#0f2a2a" stroke="#2dd4bf" stroke-width="2"/><text x="16" y="28" class="k" fill="#99f6e4">Seal</text><text x="16" y="52" class="f">head hash hN</text><text x="16" y="70" class="f">event count N+1</text><text x="16" y="88" class="f">key kind · key fp</text><text x="16" y="112" class="hx mono" fill="#5eead4">Ed25519 signature</text></g>
+  </g>
+  <g stroke="#38bdf8" stroke-width="1.6" fill="none">
+    <path d="M200 235 H224" marker-end="url(#a)"/><path d="M388 235 H412" marker-end="url(#a)"/><path d="M576 235 H600" marker-end="url(#a)"/>
+    <path d="M764 235 H788" marker-end="url(#a)" stroke-dasharray="4 4"/><path d="M952 235 H976" marker-end="url(#a)"/>
+  </g>
+
+  <!-- verify results -->
+  <g class="sans" transform="translate(36 326)">
+    <rect width="552" height="116" rx="12" fill="#0f1a2e" stroke="#25305a"/>
+    <text x="20" y="30" class="k">vigil audit verify</text>
+    <g class="mono" font-size="12">
+      <text x="20" y="56" fill="#99f6e4">OK</text><text x="92" y="56" fill="#9aa6bd">every hash recomputes; the seal matches</text>
+      <text x="20" y="78" fill="#fda4af">BROKEN</text><text x="92" y="78" fill="#9aa6bd">names the first bad seq and the reason; exit 1</text>
+      <text x="20" y="100" fill="#fcd34d">sealed no</text><text x="92" y="100" fill="#9aa6bd">truncated, or still running</text>
+    </g>
+  </g>
+  <g class="sans" transform="translate(612 326)">
+    <rect width="552" height="116" rx="12" fill="#0f1a2e" stroke="#25305a"/>
+    <text x="20" y="30" class="k">What the seal proves</text>
+    <g font-size="12">
+      <circle cx="26" cy="52" r="5" fill="#38bdf8"/><text x="40" y="56" fill="#cfe2f7">unsigned seal: integrity only</text>
+      <circle cx="26" cy="74" r="5" fill="#2dd4bf"/><text x="40" y="78" fill="#cfe9e5">operator key + --pubkey: integrity and authorship</text>
+      <circle cx="26" cy="96" r="5" fill="#fb7185"/><text x="40" y="100" fill="#ffd0d8">event after the seal, or a wrong key: refused, exit 1</text>
+    </g>
+  </g>
+</svg>

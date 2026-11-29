@@ -406,7 +406,15 @@ class RunContext:
         unknown = set(patch) - set(RunState.model_fields)
         if unknown:
             raise InvariantViolation("WRITABLE", f"unknown RunState field(s): {sorted(unknown)}")
-        self.state = self.state.model_copy(update=patch)
+        if "reasons" in patch:
+            # Reasons are APPENDED, never replaced: a phase that escalates with `{"reasons": [...]}` used to
+            # overwrite every reason recorded before it -- `unsigned`, `chaos_active`, a degradation -- so the
+            # final status was justified by only the last phase's opinion.
+            patch = dict(patch)
+            incoming = [str(r) for r in (patch.pop("reasons") or []) if r]
+            self.reasons(*incoming)
+        if patch:
+            self.state = self.state.model_copy(update=patch)
         return self.state
 
     def reasons(self, *items: str) -> RunState:

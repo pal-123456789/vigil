@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-labelledby="t d">
+  <title id="t">The dispatch order</title>
+  <desc id="d">A proposed tool call passes seven gates in a fixed order: the budget is charged, the proposal is written to the trace, the arguments are validated strictly, the policy engine decides with default DENY, the idempotency ledger skips a write already done, the kill switch is checked last with no await before the handler, and only then does the handler run, after which the outcome is recorded and traced. A refusal at any gate is itself traced.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7d8bb0"/></marker>
+    <marker id="ro" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#fb7185"/></marker>
+  </defs>
+  <style>
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .g{font-size:13px;font-weight:700;fill:#e6edf3}
+    .s{font-size:11px;fill:#9aa6bd}
+    .num{font-size:22px;font-weight:800}
+  </style>
+  <rect width="1200" height="470" rx="18" fill="#0b1020"/>
+  <rect x="0.5" y="0.5" width="1199" height="469" rx="18" fill="none" stroke="#222c4e"/>
+  <text x="36" y="46" class="sans" font-size="20" font-weight="800" fill="#e6edf3">The dispatch order is the safety property</text>
+  <text x="36" y="68" class="sans" font-size="12" fill="#9aa6bd">one function, seven gates, always in this order · the receipt is written before anything can fail</text>
+
+  <!-- input -->
+  <g class="sans" transform="translate(36 112)">
+    <rect width="120" height="120" rx="14" fill="#121a33" stroke="#38bdf8"/>
+    <text x="60" y="48" text-anchor="middle" class="g">tool call</text>
+    <text x="60" y="68" text-anchor="middle" class="s">from a phase</text>
+    <text x="60" y="84" text-anchor="middle" class="s">or the model</text>
+  </g>
+
+  <!-- gates: x=176 + i*138, w=124 -->
+  <g class="sans">
+    <g transform="translate(176 112)"><rect width="124" height="120" rx="14" fill="#151b38" stroke="#818cf8"/><text x="14" y="32" class="num" fill="#818cf8">1</text><text x="14" y="60" class="g">Budget</text><text x="14" y="80" class="s">charged at</text><text x="14" y="96" class="s">proposal</text></g>
+    <g transform="translate(314 112)"><rect width="124" height="120" rx="14" fill="#151b38" stroke="#818cf8"/><text x="14" y="32" class="num" fill="#818cf8">2</text><text x="14" y="60" class="g">Trace</text><text x="14" y="80" class="s mono">proposed</text><text x="14" y="96" class="s">flushed first</text></g>
+    <g transform="translate(452 112)"><rect width="124" height="120" rx="14" fill="#151b38" stroke="#818cf8"/><text x="14" y="32" class="num" fill="#818cf8">3</text><text x="14" y="60" class="g">Validate</text><text x="14" y="80" class="s">strict schema,</text><text x="14" y="96" class="s">extra = forbid</text></g>
+    <g transform="translate(590 112)"><rect width="124" height="120" rx="14" fill="#10213a" stroke="#2dd4bf" stroke-width="2"/><text x="14" y="32" class="num" fill="#2dd4bf">4</text><text x="14" y="60" class="g">Policy</text><text x="14" y="80" class="s">first match wins,</text><text x="14" y="96" class="s">default DENY</text></g>
+    <g transform="translate(728 112)"><rect width="124" height="120" rx="14" fill="#151b38" stroke="#818cf8"/><text x="14" y="32" class="num" fill="#818cf8">5</text><text x="14" y="60" class="g">Ledger</text><text x="14" y="80" class="s">done → skipped;</text><text x="14" y="96" class="s">pending → reconcile</text></g>
+    <g transform="translate(866 112)"><rect width="124" height="120" rx="14" fill="#1d1426" stroke="#fb7185" stroke-width="2"/><text x="14" y="32" class="num" fill="#fb7185">6</text><text x="14" y="60" class="g">Kill check</text><text x="14" y="80" class="s">the last gate,</text><text x="14" y="96" class="s">no await after it</text></g>
+    <g transform="translate(1004 112)"><rect width="160" height="120" rx="14" fill="#0f2a2a" stroke="#2dd4bf"/><text x="14" y="32" class="num" fill="#2dd4bf">7</text><text x="14" y="60" class="g">Run handler</text><text x="14" y="80" class="s">race_cancel + timeout</text><text x="14" y="96" class="s">record · trace result</text></g>
+  </g>
+  <g stroke="#7d8bb0" stroke-width="1.6" fill="none">
+    <path d="M156 172 H176" marker-end="url(#a)"/><path d="M300 172 H314" marker-end="url(#a)"/><path d="M438 172 H452" marker-end="url(#a)"/><path d="M576 172 H590" marker-end="url(#a)"/><path d="M714 172 H728" marker-end="url(#a)"/><path d="M852 172 H866" marker-end="url(#a)"/><path d="M990 172 H1004" marker-end="url(#a)"/>
+  </g>
+
+  <!-- refusal drops -->
+  <g stroke="#fb7185" stroke-width="1.6" fill="none" stroke-dasharray="5 4">
+    <path d="M238 232 V290" marker-end="url(#ro)"/>
+    <path d="M514 232 V290" marker-end="url(#ro)"/>
+    <path d="M652 232 V290" marker-end="url(#ro)"/>
+    <path d="M928 232 V290" marker-end="url(#ro)"/>
+  </g>
+  <g class="sans" transform="translate(176 296)">
+    <rect width="988" height="56" rx="12" fill="#1d1426" stroke="#fb7185"/>
+    <text x="18" y="24" class="g" fill="#ffd0d8">Refused, and the refusal is evidence</text>
+    <text x="18" y="42" class="s" fill="#f5a9b6">over budget · invalid args · denied or needs approval · cancelled: each one writes its own tool_call event, so nothing is refused silently</text>
+  </g>
+
+  <!-- footer facts -->
+  <g class="sans" font-size="12" transform="translate(36 384)">
+    <rect width="1128" height="56" rx="12" fill="#0f1a2e" stroke="#25305a"/>
+    <circle cx="20" cy="22" r="5" fill="#2dd4bf"/><text x="34" y="26" fill="#cfe9e5">No untraced action:</text><text x="160" y="26" fill="#9aa6bd">gate 2 runs before any gate can fail, so a crash still leaves the intent on disk.</text>
+    <circle cx="20" cy="42" r="5" fill="#fb7185"/><text x="34" y="46" fill="#ffd0d8">No gap for a kill:</text><text x="152" y="46" fill="#9aa6bd">gate 6 is the last check, and nothing yields between it and the handler.</text>
+  </g>
+</svg>

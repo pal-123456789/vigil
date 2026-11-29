@@ -1,4 +1,14 @@
-# Vigil — demo video package
+<div align="center">
+
+# DEMO.md
+
+**The demo video package: what to record, in what order, and how to check the take.**
+
+[← README](README.md) · [Shot list](docs/demo/SHOTLIST.md) · [Takes](docs/demo/TAKES.md) · [RUBRIC](docs/RUBRIC.md) · [JUDGE](docs/JUDGE.md) · [Docs index](docs/README.md)
+
+</div>
+
+---
 
 Everything here is a command I have run and seen work. Where a number appears, it came from a real
 run, not from an estimate.

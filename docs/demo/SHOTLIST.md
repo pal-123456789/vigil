@@ -1,4 +1,14 @@
-# Vigil — shot list for the 3-minute recording
+<div align="center">
+
+# SHOTLIST.md
+
+**The shot list for the three-minute recording.**
+
+[← README](../../README.md) · [DEMO](../../DEMO.md) · [Takes](TAKES.md) · [Captions](CAPTIONS.srt) · [Docs index](../README.md)
+
+</div>
+
+---
 
 Developer Workflow track, AgentWare 2026. Terminal only, one presenter, no slides.
 Every command below was run in `~/src/vigil` on this machine on 2026-11-28, and every number quoted

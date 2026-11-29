@@ -1,4 +1,14 @@
-# NEARMISS
+<div align="center">
+
+# NEARMISS.md
+
+**Every defect found while building this, with the evidence and the test that now holds it.**
+
+[← README](README.md) · [RUBRIC](docs/RUBRIC.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [SAFETY](SAFETY.md) · [EVAL](EVAL.md) · [Docs index](docs/README.md)
+
+</div>
+
+---
 
 One entry per surprise, with the evidence. This log is the raw material for The Near Miss write-up
 (entries close 7 Dec 2026, 18:00 UTC).
@@ -774,3 +784,39 @@ offline mode, so a lease would never have expired and no crashed run could ever 
 
 **The lesson.** A design is finished when someone can type the command. Until then, the parts are
 inventory, however well tested.
+
+## 29. Writing the runbook found five things the code said that were not so
+
+Each was found by writing one row of [`docs/OPERATIONS.md`](docs/OPERATIONS.md) and running what the
+row said.
+
+**`VIGIL_CHAOS` injected nothing.** The setting was declared and documented. The test that keeps every
+setting wired counted it as read, because its name appeared in a *docstring* of `dispatch.py` and the
+dispatcher's own `self.chaos` matched the `.chaos` pattern. The chaos tests built their fault wrappers by
+hand, so "one variable injects a fault" was true only inside the suite. Now `build_run` parses the spec
+first (a malformed one is refused before anything is recorded). It injects at the gateway's per-attempt
+seam, inside retry and the breaker and in front of the cassette, so it works in `replay` too, and it wraps
+only the forge methods named. The run records `chaos_active`. Tests: `tests/reliability/test_chaos_setting.py`.
+
+**A phase's reasons replaced the run's.** `reasons()` promised "never removed", but a phase that
+escalated with `{"reasons": [...]}` went through `apply_patch`, which overwrote the list. Every keyless
+run that escalated lost `unsigned`; the first chaos run that escalated lost `chaos_active`. Reasons are now
+appended. Test: `tests/unit/test_reasons_are_never_removed.py`.
+
+**The quickstart crashed on its second run.** `vigil run --trace-dir traces`, typed twice, reopened the
+first run's sealed trace and died with a `SealedError` traceback. `run.jsonl` now means "the latest run".
+The previous one is kept as `run.1.jsonl`, never overwritten, and the operator is told so on stderr, so
+`--json` stays parseable. Test: `tests/dx/test_rerun_same_trace_dir.py`.
+
+**The CLI told operators to run commands that do not exist.** `vigil kill --latch` printed "remove with
+`vigil kill --clear-latch`", and a comment in `config.py` named a `vigil approve`. A new test asks the real
+CLI about every backticked `vigil …` in the source, and every `uv run vigil …` and `vigil …` code span in
+the docs. Planted bad ones fail it. Test: `tests/dx/test_cli_hints_are_real.py`.
+
+**`docs/EVIDENCE.md` still described a three-fixture corpus** (2/2, 75%) beside a scoreboard of 10/10
+and 91.7%. `docs-check` now also resolves every relative link and heading anchor in every document,
+fails if any setting is missing from the runbook, and requires every figure to be well-formed, titled
+SVG that some document shows.
+
+**The lesson.** Documentation written by running each sentence is a test suite with a very high hit
+rate. Five of these sentences had been true only in the author's head.

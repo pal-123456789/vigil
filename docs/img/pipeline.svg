@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-labelledby="t d">
+  <title id="t">The nine-phase review pipeline</title>
+  <desc id="d">INIT, PLAN, GATHER, ANALYZE, VERIFY, ACT and SUMMARIZE run in order and end in DONE. PLAN, GATHER, ANALYZE and ACT may exit to ESCALATE, which also ends in DONE. INIT, GATHER and ACT may exit to ABORTED, and a kill aborts from any phase. No phase is entered twice.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7d8bb0"/></marker>
+    <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#fbbf24"/></marker>
+    <marker id="ro" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#fb7185"/></marker>
+    <marker id="te" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2dd4bf"/></marker>
+  </defs>
+  <style>
+    .sans{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .ph{font-size:13px;font-weight:700;fill:#e6edf3}
+    .sub{font-size:11px;fill:#9aa6bd}
+    .n{font-size:11px;font-weight:700;fill:#5d6a8c}
+  </style>
+
+  <rect width="1200" height="500" rx="18" fill="#0b1020"/>
+  <rect x="0.5" y="0.5" width="1199" height="499" rx="18" fill="none" stroke="#222c4e"/>
+  <text x="39" y="46" class="sans" font-size="20" font-weight="800" fill="#e6edf3">A linear pipeline with exits</text>
+  <text x="39" y="68" class="sans" font-size="12" fill="#9aa6bd">nine states · every phase checkpoints · no phase is ever entered twice · any phase may leave early, never loop</text>
+
+  <!-- phase boxes: x = 39 + i*142, width 128 -->
+  <g class="sans">
+    <g transform="translate(39 110)"><rect width="128" height="104" rx="12" fill="#121a33" stroke="#38bdf8"/><text x="12" y="22" class="n">01</text><text x="12" y="46" class="ph mono">INIT</text><text x="12" y="70" class="sub">.vigil.toml at</text><text x="12" y="86" class="sub">the base sha</text></g>
+    <g transform="translate(181 110)"><rect width="128" height="104" rx="12" fill="#121a33" stroke="#4fb3f6"/><text x="12" y="22" class="n">02</text><text x="12" y="46" class="ph mono">PLAN</text><text x="12" y="70" class="sub">trusted steps,</text><text x="12" y="86" class="sub">tools per step</text></g>
+    <g transform="translate(323 110)"><rect width="128" height="104" rx="12" fill="#121a33" stroke="#60a5fa"/><text x="12" y="22" class="n">03</text><text x="12" y="46" class="ph mono">GATHER</text><text x="12" y="70" class="sub">diff, files, CI;</text><text x="12" y="86" class="sub">size caps, ignores</text></g>
+    <g transform="translate(465 110)"><rect width="128" height="104" rx="12" fill="#121a33" stroke="#6f9cf8"/><text x="12" y="22" class="n">04</text><text x="12" y="46" class="ph mono">ANALYZE</text><text x="12" y="70" class="sub">analyzers first,</text><text x="12" y="86" class="sub">model + grounding</text></g>
+    <g transform="translate(607 110)"><rect width="128" height="104" rx="12" fill="#121a33" stroke="#818cf8"/><text x="12" y="22" class="n">05</text><text x="12" y="46" class="ph mono">VERIFY</text><text x="12" y="70" class="sub">tests in sandbox,</text><text x="12" y="86" class="sub">or says not run</text></g>
+    <g transform="translate(749 110)"><rect width="128" height="104" rx="12" fill="#121a33" stroke="#6ea6e6"/><text x="12" y="22" class="n">06</text><text x="12" y="46" class="ph mono">ACT</text><text x="12" y="70" class="sub">stage the review</text><text x="12" y="86" class="sub">(pending, private)</text></g>
+    <g transform="translate(891 110)"><rect width="128" height="104" rx="12" fill="#121a33" stroke="#4cbfd2"/><text x="12" y="22" class="n">07</text><text x="12" y="46" class="ph mono">SUMMARIZE</text><text x="12" y="70" class="sub">submit COMMENT,</text><text x="12" y="86" class="sub">commit status</text></g>
+    <g transform="translate(1033 110)"><rect width="128" height="104" rx="12" fill="#0f2a2a" stroke="#2dd4bf" stroke-width="2"/><text x="12" y="22" class="n" fill="#2dd4bf">END</text><text x="12" y="46" class="ph mono" fill="#99f6e4">DONE</text><text x="12" y="70" class="sub">trace sealed,</text><text x="12" y="86" class="sub">status final</text></g>
+  </g>
+
+  <!-- forward arrows -->
+  <g stroke="#7d8bb0" stroke-width="1.6" fill="none">
+    <path d="M167 162 H181" marker-end="url(#a)"/>
+    <path d="M309 162 H323" marker-end="url(#a)"/>
+    <path d="M451 162 H465" marker-end="url(#a)"/>
+    <path d="M593 162 H607" marker-end="url(#a)"/>
+    <path d="M735 162 H749" marker-end="url(#a)"/>
+    <path d="M877 162 H891" marker-end="url(#a)"/>
+    <path d="M1019 162 H1033" marker-end="url(#a)"/>
+  </g>
+
+  <!-- escalate rail (amber) at y=272 -->
+  <g stroke="#fbbf24" stroke-width="1.6" fill="none">
+    <path d="M245 214 V272"/><path d="M387 214 V272"/><path d="M529 214 V272"/><path d="M813 214 V272"/>
+    <path d="M245 272 H900" marker-end="url(#am)"/>
+  </g>
+  <g fill="#fbbf24"><circle cx="245" cy="272" r="3.5"/><circle cx="387" cy="272" r="3.5"/><circle cx="529" cy="272" r="3.5"/><circle cx="813" cy="272" r="3.5"/></g>
+
+  <!-- abort rail (rose) at y=336 -->
+  <g stroke="#fb7185" stroke-width="1.6" fill="none">
+    <path d="M103 214 V336"/><path d="M393 214 V266"/><path d="M393 278 V336"/><path d="M819 214 V266"/><path d="M819 278 V336"/>
+    <path d="M103 336 H900" marker-end="url(#ro)"/>
+  </g>
+  <g fill="#fb7185"><circle cx="103" cy="336" r="3.5"/><circle cx="393" cy="336" r="3.5"/><circle cx="819" cy="336" r="3.5"/></g>
+
+  <!-- rail labels -->
+  <g class="sans" font-size="11">
+    <text x="252" y="264" fill="#fcd34d">unreadable · budget</text>
+    <text x="394" y="264" fill="#fcd34d">over cap · budget</text>
+    <text x="536" y="264" fill="#fcd34d">ambiguous</text>
+    <text x="820" y="264" fill="#fcd34d">unsafe</text>
+    <text x="110" y="328" fill="#fda4af">fatal · head moved</text>
+    <text x="400" y="328" fill="#fda4af">head moved</text>
+    <text x="560" y="328" fill="#fda4af">kill, from any phase</text>
+    <text x="826" y="328" fill="#fda4af">head moved</text>
+  </g>
+
+  <!-- exit boxes -->
+  <g class="sans">
+    <g transform="translate(906 246)"><rect width="255" height="52" rx="12" fill="#2a2210" stroke="#fbbf24"/><text x="14" y="22" class="ph mono" fill="#fde68a">ESCALATE</text><text x="14" y="40" class="sub" fill="#e9cf8a">hand to a human, then DONE</text></g>
+    <g transform="translate(906 310)"><rect width="255" height="52" rx="12" fill="#2a1420" stroke="#fb7185"/><text x="14" y="22" class="ph mono" fill="#fecdd3">ABORTED</text><text x="14" y="40" class="sub" fill="#f5a9b6">staged review withdrawn</text></g>
+  </g>
+  <path d="M1110 246 V214" stroke="#fbbf24" stroke-width="1.6" fill="none" marker-end="url(#am)"/>
+
+  <!-- contract strip -->
+  <g class="sans" transform="translate(39 396)">
+    <rect width="1122" height="72" rx="12" fill="#0f1a2e" stroke="#25305a"/>
+    <g font-size="12">
+      <circle cx="22" cy="26" r="5" fill="#2dd4bf"/><text x="36" y="30" fill="#cfe9e5">Checkpoint after each phase:</text><text x="222" y="30" fill="#9aa6bd">a crash resumes from the newest verified checkpoint, in the same trace.</text>
+      <circle cx="22" cy="50" r="5" fill="#818cf8"/><text x="36" y="54" fill="#e0e3ff">Final status is derived, not asserted:</text><text x="276" y="54" fill="#9aa6bd">a killed run is aborted, never done; a degraded run says which capability degraded.</text>
+    </g>
+  </g>
+</svg>

@@ -1,4 +1,14 @@
-# JUDGE.md — how to check this yourself
+<div align="center">
+
+# JUDGE.md
+
+**How to check this yourself: three paths, from fifty seconds to a live run.**
+
+[← README](../README.md) · [RUBRIC](RUBRIC.md) · [ARCHITECTURE](ARCHITECTURE.md) · [OPERATIONS](OPERATIONS.md) · [EVAL](../EVAL.md) · [Evidence](../evidence/README.md) · [Docs index](README.md)
+
+</div>
+
+---
 
 Three paths, in order of how much you want to spend. **Every command below has been run in this
 repository at the commit you have.** Where a claim is limited, the limit is written next to it rather

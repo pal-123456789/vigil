@@ -4,7 +4,7 @@
 
 **Architecture · tools · permissions · models**
 
-[← README](README.md) · [SAFETY.md](SAFETY.md) · [EVAL.md](EVAL.md)
+[← README](README.md) · [RUBRIC](docs/RUBRIC.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [OPERATIONS](docs/OPERATIONS.md) · [SAFETY](SAFETY.md) · [EVAL](EVAL.md) · [Docs index](docs/README.md)
 
 </div>
 
@@ -45,7 +45,7 @@ Dependencies point **one way only**. `tests/dx/test_layering.py` is the guard.
 | **L4** | L0–L3 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` |
 | **L5** | L0–L4 | `cli/*`, `trigger/*`, `monitor/*`, `eval/*`, `shadow/*`, `demo/*` |
 
-**<!--V:modules-->105<!--/V:modules--> modules · <!--V:src_lines-->25,162<!--/V:src_lines--> lines · <!--V:tests-->1273<!--/V:tests--> tests · <!--V:test_lines-->17,431<!--/V:test_lines--> test lines**
+**<!--V:modules-->105<!--/V:modules--> modules · <!--V:src_lines-->25,315<!--/V:src_lines--> lines · <!--V:tests-->1285<!--/V:tests--> tests · <!--V:test_lines-->17,671<!--/V:test_lines--> test lines**
 
 A reason this matters practically: the whole pipeline can be driven by fakes with no network, no
 Docker and no keys, which is exactly what the test suite does in 2.4 seconds.

@@ -1,4 +1,14 @@
-# Vigil compared with generic review approaches
+<div align="center">
+
+# COMPARISON.md
+
+**Vigil compared with generic review approaches: measured where possible, labelled where judged.**
+
+[← README](../README.md) · [RUBRIC](RUBRIC.md) · [ARCHITECTURE](ARCHITECTURE.md) · [EVAL](../EVAL.md) · [SAFETY](../SAFETY.md) · [Docs index](README.md)
+
+</div>
+
+---
 
 Vigil 0.1.0 · commit `b33f238` · every command below was run in this repository on 2026-11-28, and the
 output pasted underneath each one is the output that was observed. Where a statement is a judgement

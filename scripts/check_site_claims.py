@@ -63,6 +63,31 @@ FORBIDDEN = [
         "Trap Pack runner** is not built",
         "scripts/trap_pack_run.py exists and `make judge` screens all twenty cases",
     ),
+    # 29 Nov: true until that day, false after it.
+    (
+        "no live GitHub connection anywhere",
+        "forge/github.py reviews real pull requests; it is only the JUDGED path that stays on fixtures",
+    ),
+    (
+        "holds six tools",
+        "the registry holds seven: four reads plus stage_review, submit_review and discard_review",
+    ),
+    (
+        "is not persisted, so a restart re-reviews",
+        "durable runs (always on for the watcher and the webhook) refuse a head already on record",
+    ),
+    (
+        "no code path sets it to true",
+        "ANALYZE marks every model finding the gate kept as grounded: true",
+    ),
+    (
+        "does not include the name",
+        "check_run is declared in ChainedKind with its required fields",
+    ),
+    (
+        "recorded the consequence,",
+        "the CI read was denied by a bug, not by design; it is allowed now and the page says so",
+    ),
 ]
 
 # --------------------------------------------------------------------------- #
@@ -74,6 +99,10 @@ REQUIRED = [
     # harder to trust than one that shows the fix.
     ("event after the seal", "the page states what the seal check now does"),
     ("used to go unnoticed", "the page keeps the finding it corrected, rather than deleting it"),
+    ("discard_review", "the page shows how a kill withdraws what it staged"),
+    ("psf/requests", "the page shows the real-pull-request run, with its real output"),
+    ("used to record", "the grounded-field finding stays visible as a corrected one"),
+    ("it was a bug", "the CI-denial correction stays visible on the page"),
 ]
 
 

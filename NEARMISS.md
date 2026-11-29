@@ -668,3 +668,76 @@ Ed25519 signatures are deterministic.
 **The lesson.** It is the #8/#18 pattern a third time: the half that is tested (verification) is
 complete, and the half that produces the input (signing) was never connected. To find it, start from the
 claim ("a run's author can be verified") and follow it to the line that would make it true.
+
+## 24. The policy engine never saw a single withdrawal, and shadow mode was not a shadow
+
+**What happened.** Closing the last kill window meant asking: when the run withdraws a review, which
+rule decides? None did. `R-DISCARD` and `R-DISCARD-OTHER` existed, but there was no `discard_review`
+tool and the rule read `facts.review_handle_id`, a field `PolicyFacts` does not declare; both withdrawal
+paths called the forge directly. And the dispatcher's compensation mode -- designed for exactly this --
+passed `None` to `race_cancel` when no compensation token was supplied, so the first compensation ever
+dispatched would have crashed. Nothing had ever dispatched one.
+
+Writing the in-flight test (the forge creates the review, the kill lands before its answer) needed a way
+to find a review the run never saw the id of. The marker was already in every review body -- except in
+the fixture forge, which stored `draft.body`, a field `ReviewDraft` does not have. Every stored body was
+empty, so a search by marker could never have matched.
+
+While testing shadow mode against the new GitHub forge: `ShadowForge.__getattr__` delegated *every* name
+it did not define to the real forge. Four writes were intercepted; `upsert_check_run` (bound by
+`build_run` for the commit status), `add_labels`, `open_issue`, `request_reviewers` and `open_pr` were not.
+Against a fixture, harmless. Against GitHub, a "writes nothing" mode would have published commit statuses.
+
+**The fix.** A typed `discard_review` tool, dispatched in compensation mode with a fresh token; `R-DISCARD`
+reads the run's own review ids; a stage call cancelled in flight is reconciled by marker
+(`find_pending_reviews`). Shadow mode records and refuses every protocol write and delegates only an
+allowlist of reads, so an unknown name fails closed.
+
+**The lesson.** A delegation that defaults to "pass it through" is an allowlist of everything. The safe
+default for a wrapper whose job is to *contain* is to refuse what it does not recognise.
+
+## 25. Every run asked for its CI and was told no
+
+**What happened.** The first live run against github.com (a read-only shadow review of
+`psf/requests#7502`) listed its tool calls: `get_pr ok`, `get_ci_state denied`. Not a network problem:
+`R-TARGET`. GATHER dispatched the CI read for `pr.head.sha` while the PR snapshot was still a local
+variable, so the policy context's head sha was empty and the sha matched nothing of "this run's". The
+shipped evidence showed the same: `policy_decision{tool: get_ci_state, decision: DENY, rule_id: R-TARGET}`
+and `ci_state: "unknown"` in every trace, for two days, in a project whose README says it reads CI.
+
+It survived because nothing scored it: CI state is recorded, not used in findings, so every scoreboard
+was identical with and without it. A denial that changes no number is the easiest kind to miss.
+
+**The fix.** The snapshot enters the run state before the CI read. A regression test asserts the
+decision is ALLOW and the recorded state matches the fixture's. The fixture forge also mapped an
+unrecognised CI state to `"unknown"`, which `CIState` rejects; it is `"none"` now.
+
+**The lesson.** Read the trace of a *successful* run as carefully as a failed one. A DENY in the middle of
+a run that ends `done` is still a DENY.
+
+## 26. Fifty-one settings that did nothing, and a checkpoint call to an API that did not exist
+
+**What happened.** Today's bugs shared a shape: reading a field that does not exist
+(`settings.vigil_home`, `handle.id`, `draft.body`, `facts.review_handle_id`). So the sweep was made
+mechanical: every `Settings` field, searched for anywhere outside `config.py`. **51 of 82** were read by
+nothing. Most are honestly reserved for unbuilt features. Three were knobs an operator would turn:
+`VIGIL_BUDGET_USD` (the cost cap read `max_cost_usd`, a name `Settings` does not declare, so every run was
+capped at the default $0.50 whatever was set), `VIGIL_DAILY_BUDGET_USD` (read by nothing), and
+`VIGIL_MONITOR_PORT` (the option default was a literal). `VIGIL_TRACE_DIR` was read under the wrong name.
+
+Wiring the durable store found the same shape one level down: `Orchestrator._checkpoint` called
+`save_checkpoint(seq=…, state_json=…, trace_seq=None)` -- parameters the real store does not have, and
+`None` where it requires an int. Given a real store, every phase recorded `checkpoint_failed`. No
+production run had ever been given one, so nothing noticed.
+
+And the chaos suite's "a fault never causes a write" read `state.pushed` and `state.merged`, which
+`RunState` does not have; its unit test passed only because the test double invented them.
+
+**The fix.** The three settings are wired (the daily budget binds in durable mode, refusing a run once
+today's spend reaches it). The other 48 are an explicit `config.RESERVED_SETTINGS`, and a test recomputes
+the unread set from the source on every run. The checkpoint call uses the real signature; durable runs
+create their row first, close it with their status, and refuse a second run of the same head. The
+chaos check now asks the forge.
+
+**The lesson.** `getattr(x, "name", default)` is a promise that a missing name is fine. Most of the time
+it is a typo that the default hides. The cheapest defence is a test that knows the real names.

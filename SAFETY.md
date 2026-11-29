@@ -409,18 +409,21 @@ The last one matters: **a failed run still explains itself.**
 
 ---
 
-### 5.1 Limits found on 29 Nov and **not** fixed
+### 5.1 Limits found on 29 Nov: what is fixed, and what remains
 
 Each is reproduced and located. They are listed here, in the README table and in `NEARMISS.md`, because a
-safety document that leaves out what it knows is not one.
+safety document that leaves out what it knows is not one. Struck-through rows were fixed the same day,
+each by a test that failed on the previous source.
 
 | Limit | Why it is a limit, not a bug in a claim | Where |
 |---|---|---|
-| ~~A kill leaves the staged review PENDING~~ **Fixed 29 Nov (second pass)** | `Orchestrator._compensate` now deletes the staged review, bounded by `compensation_timeout_s` and not cancellable by the fired token; the stage tool records the id write-ahead so a kill *during* the stage call is covered. **Remaining window:** an HTTP stage request cancelled before its response arrives leaves the outcome unknown; reconcile-by-marker is not built. See §2.3 | `orchestrator.py`, `tools/review_tools.py`, `tests/reliability/test_kill_withdraws_review.py` |
-| ~~`.vigil.toml` is not loaded from the base branch~~ **Fixed 29 Nov (second pass)** | INIT reads it at the base sha via the fail-closed loader. Only the comment cap is consumed so far; the other sections are recorded, not applied | `phases/init.py`, `runtime.py::comment_cap`, `tests/unit/test_init_base_config.py` |
+| ~~A kill leaves the staged review PENDING~~ **Fixed 29 Nov** | The abort path withdraws every review the run staged through the policy-checked `discard_review` tool, bounded and racing a fresh token; the id is noted write-ahead (a kill *during* staging), and a stage call cancelled **in flight** is reconciled by the run's marker (`find_pending_reviews`). What remains is stated, not hidden: a forge unreachable during the withdrawal leaves `review_left_pending` / `review_outcome_unknown` | `orchestrator.py`, `tools/review_tools.py`, `tests/reliability/test_compensation_paths.py` |
+| ~~`.vigil.toml` is not loaded from the base branch~~ **Fixed 29 Nov** | Read at the base sha via the fail-closed loader; six controls bind (comment cap, `[triggers]` caps, `[paths] ignore`, `[budget]`, `[review]` per-file cap and severity floor) | `phases/init.py`, `runtime.py`, `tests/unit/test_config_sections_bind.py` |
+| ~~Shadow mode delegated writes~~ **Fixed 29 Nov** | `ShadowForge` forwarded every name it did not define to the real forge, so commit statuses, labels, reviewers, issues and PRs reached it in a "writes nothing" mode. Every protocol write is now recorded and refused; only an allowlist of reads is delegated; an unknown name fails closed | `shadow/forge.py`, `tests/reliability/test_compensation_paths.py` |
+| ~~No run read its CI~~ **Fixed 29 Nov** | `get_ci_state` was denied by `R-TARGET` in every run (the policy context had no head yet) | `phases/gather.py`, `tests/unit/test_gather_reads_ci.py` |
 | ~~`R-EXEC-NOSANDBOX` allows an *unknown* sandbox~~ **Fixed 29 Nov (second pass)** | Now an allowlist (`EXEC_SANDBOX_KINDS = {docker, process}`); `None`, a typo or an unknown kind is denied, and `sandbox_kind` defaults to `"none"` and is filled from the attached sandbox's `caps().kind` | `policy/engine.py`, `models.py`, `runtime.py` |
 | ~~`R-REPEAT` never fires~~ **Fixed 29 Nov (second pass)** | The dispatcher records each policy denial by `repeat_key` (tool + canonical digest of the argument *values*), and `policy_context` supplies the list; proven through the real dispatcher | `policy/engine.py`, `dispatch.py`, `tests/policy/test_repeat_and_exec_rules.py` |
-| `R-DISCARD` never fires | There is no `discard_review` tool, and `PolicyFacts` has no review handle | `policy/engine.py` |
+| ~~`R-DISCARD` never fires~~ **Fixed 29 Nov** | `discard_review` exists and both withdrawal paths use it; the rule reads `own_review_ids` (only this run's reviews, only from code). `R-DISCARD-OTHER` denies a human's review or a model's request | `policy/engine.py`, `tests/reliability/test_compensation_paths.py` |
 | `tools/review_tools.py` does not itself enforce the disclosure footer | It forwards what composition gives it; the footer lives in review composition | `review/` |
 
 None of these can *allow* an action: the table's fall-through is DENY, and every one is covered by a test

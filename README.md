@@ -10,14 +10,16 @@ fail. Every number on it carries the command that produced it.
 
 **An autonomous GitHub pull-request reviewer that reviews, proves, and never merges.**
 
-It reads a pull request, screens it for prompt injection, finds defects with deterministic
-analyzers, runs the tests in a hardened sandbox, proves any fix green *before* pushing,
-posts one atomic review — and leaves a hash-chained, Ed25519-sealed trace you can verify
-and replay byte for byte.
+It reads a pull request — a bundled fixture, or a **real one on GitHub** — screens it for prompt
+injection, finds defects with deterministic analyzers, asks a model only for findings it can then
+**prove against the diff**, runs the tests in a hardened sandbox when one is present, and posts
+**one** `COMMENT` review. It never merges, never approves, never pushes. A kill at any moment stops it
+*and withdraws* anything it staged, and every run leaves a hash-chained, Ed25519-sealed trace you can
+verify and replay byte for byte.
 
 **Track:** Developer Workflow · **Licence:** Apache-2.0 · **Agentware 2026**
 
-[Quickstart](#-quickstart-15-minutes) · [How it works](#-how-it-works) · [Safety](#-safety-enforced-in-code) · [Architecture](AGENT.md) · [Limits](#-honest-limits)
+[Quickstart](#-quickstart-15-minutes) · [Real PRs](#review-a-real-pull-request) · [How it works](#-how-it-works) · [Safety](#-safety-enforced-in-code) · [Architecture](docs/ARCHITECTURE.md) · [Limits](#-honest-limits)
 
 </div>
 
@@ -48,22 +50,53 @@ git clone https://github.com/pal-123456789/vigil && cd vigil
 uv sync --frozen                 # installs the locked environment
 uv run vigil doctor              # checks this machine, says what is missing
 
-uv run vigil run --repo fake:fx03 --pr 3 --mode offline
+uv run vigil run --repo fake:fx03 --pr 3 --mode offline --trace-dir traces
 uv run vigil audit verify traces/run.jsonl
 
 # watch a run live, and stop it
-uv run vigil monitor --port 8700      # then open http://127.0.0.1:8700
+uv run vigil monitor                  # then open http://127.0.0.1:8700
 uv run vigil kill --all --reason "demo"
 ```
 
-That last command prints the whole review lifecycle. On the bundled fixture it produces:
+`vigil run` prints the whole review lifecycle. On the bundled fixture it ends with:
 
 ```text
+findings    1  (1 high)                 # --mode replay adds the recorded model's findings: 3
+  high     src/app/users.py:12  SQL built by string concatenation
+review      rev_1 (SUBMITTED)
 status      done
-events      38
 chain       ok
 sealed      yes
 ```
+
+### Review a real pull request
+
+The forge is GitHub's REST API ([`forge/github.py`](src/vigil/forge/github.py)). Without a token,
+**shadow mode** reviews any public pull request and writes nothing — it shows the exact review, inline
+comments and commit statuses it *would* have posted:
+
+```bash
+uv run vigil run --repo psf/requests --pr 7502 --mode offline --shadow
+#   shadow     10 write(s) recorded, none performed
+#   status     done · chain ok · sealed
+```
+
+With `GITHUB_TOKEN` set (pull-request write access to that repository), drop `--shadow` and the review is
+posted: created **pending**, submitted as `COMMENT`, with a `vigil` commit status. Add `--durable` to
+record the run in `$VIGIL_HOME/vigil.db` (checkpoints, the effects ledger, one review per head), and
+`--mode live` to ask the model as well (`ADAPTION_API_KEY`).
+
+### Sign your traces
+
+```bash
+uv run vigil audit keygen        # creates ~/.config/vigil/operator.key (mode 600, never overwritten)
+uv run vigil run --repo fake:fx03 --pr 3 --mode offline --trace-dir traces
+uv run vigil audit verify traces/run.jsonl --pubkey <printed public key> --require-signature
+```
+
+Every run then seals with your key and declares its public half inside the chain. `make judge` proves
+this end to end with a throwaway key and keeps the signed trace in
+[`evidence/audit/signed/`](evidence/README.md).
 
 ### What you are looking at
 
@@ -72,6 +105,9 @@ sealed      yes
 | `vigil run` | One full review, trigger to result, with the trace written to disk |
 | `vigil audit verify <trace> [--pubkey KEY] [--require-signature]` | Recomputes the hash chain, checks the seal against it, and says what that proves: integrity only for an unsigned seal, authorship too when a public key is supplied |
 | `vigil audit pubkey` | Prints the operator public key, which a third party needs to verify signed traces |
+| `vigil audit keygen` | Creates the operator signing key (mode 600, never overwrites); every later run is signed |
+| `vigil run --repo owner/name --pr N` | Review a real GitHub pull request (`--shadow` without a token: reads only, writes nothing) |
+| `vigil run --durable` | Record the run in `$VIGIL_HOME/vigil.db`: checkpoints, the effects ledger, one review per head, the daily budget |
 | `vigil policy show` | The complete rule table that decides what the agent may do |
 | `vigil doctor` | Environment readiness, in one screen |
 | `vigil monitor` | Mission Control: live phases, tool calls, cost, and the kill buttons |
@@ -92,8 +128,10 @@ sealed      yes
 
 ### Verified from a clean clone
 
-This is not a claim, it is a measurement. A fresh `git clone` into an empty directory, on a machine
-with **no API key and no `.env`**:
+This is not a claim, it is a measurement — taken on 27 Nov, when the suite had 358 tests (it has
+over 1,200 now; the event count grew with the trace vocabulary). The flow is unchanged and is re-run on
+every push by CI and before every push by a fresh-clone `make gate && make judge`. A fresh `git clone`
+into an empty directory, on a machine with **no API key and no `.env`**:
 
 ```text
 git clone                    2 s      148 files
@@ -311,7 +349,39 @@ sequenceDiagram
     end
 ```
 
-Three things worth noticing:
+### What a kill undoes
+
+The review is **staged** (a pending review nobody else can see) in ACT and **submitted** in SUMMARIZE,
+precisely so that a kill between the two can be reversed. The withdrawal is itself a tool call, checked
+by the policy engine (`R-DISCARD`: only this run's own review, only from code, never from the model):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as Operator
+    participant R as Run (ACT)
+    participant D as Dispatcher
+    participant G as GitHub
+    participant A as Abort path
+    R->>D: stage_review
+    D->>G: POST /reviews  (no event → PENDING)
+    G-->>D: review 101
+    Note over D: the tool notes id 101 WRITE-AHEAD,<br/>before any kill check can discard the result
+    O->>R: KILL  (CLI · dashboard · STOP file · kill file)
+    R-->>A: Cancelled → ABORTED
+    A->>D: discard_review(101)  [compensation mode, fresh token]
+    D->>D: policy: R-DISCARD → ALLOW (own review)
+    D->>G: DELETE /reviews/101
+    A->>A: trace: compensation_write · review_discarded · run_end{status: aborted}
+```
+
+If the kill lands while the create request is still in flight — before GitHub has answered — the run
+cannot know the id, so the abort path asks GitHub for pending reviews carrying the run's hidden marker
+and withdraws those. A forge that cannot search leaves the reason `review_outcome_unknown`; a delete
+that fails leaves `review_left_pending`. Neither is ever reported as success, and a killed run is
+`aborted`, never `done`.
+
+Three things worth noticing about the dispatcher:
 
 - **Writer-first.** `tool_call{proposed}` is flushed to disk *before* the tool can fail, so a crash
   still leaves evidence of intent. There is no such thing as an untraced action.
@@ -409,7 +479,7 @@ graph TD
 | L4 | `orchestrator`, `runtime`, `statemachine`, `dispatch`, `phases/*`, `runs` | 2,857 |
 | L5 | `cli`, `trigger`, `monitor`, `eval`, `shadow`, `demo` | 6,005 |
 
-**<!--V:modules-->105<!--/V:modules--> modules · <!--V:src_lines-->24,332<!--/V:src_lines--> lines · <!--V:tests-->1232<!--/V:tests--> tests · <!--V:test_lines-->16,532<!--/V:test_lines--> test lines**
+**<!--V:modules-->105<!--/V:modules--> modules · <!--V:src_lines-->24,474<!--/V:src_lines--> lines · <!--V:tests-->1240<!--/V:tests--> tests · <!--V:test_lines-->16,702<!--/V:test_lines--> test lines**
 
 A separate audit established **11 defects fixed during this build** — including one where an empty
 line inside a diff hunk was dropped, which shifted every later line number by one and would have
@@ -455,14 +525,16 @@ are the limits as they stand today, and each is marked in the trace at run time:
 | **Kill switch** | **Built.** `vigil kill`, `POST /runs/{id}/kill`, `POST /kill-all`, and a `~/.vigil/STOP` latch | `kill_requested` |
 | **Trap Pack** | **Built.** `scripts/trap_pack.py` runs all 20 traps through the real screen and writes `tests/trap_pack/RESULTS.md`. The sealed answer key is deliberately absent | — |
 | **Policy rows 14–27, 32–38** | Not implemented (rate caps, patch/push, labels). They fall through to DENY. The review rows 28–31 **are** implemented | — |
-| **Autofix / push** | Not implemented. There is no code path that pushes. The review is staged as PENDING, so a kill between stage and submit leaves nothing published | — |
+| **Autofix / push** | Not implemented, deliberately. There is no code path that pushes: the GitHub forge's `push_commit` and `open_pr` exist only to raise | — |
 | **The scored corpus is fourteen fixtures** | Ten labelled defects and **four clean controls**. That is a demonstration, not a benchmark: every rate is printed with a Wilson interval, so a perfect `10/10` reads as `100% (10/10, 95% CI 72%-100%)` rather than as certainty | `EVAL-results.md` |
-| **The watcher's dedupe is in-process** | A restart re-reviews a head the forge still lists, because the seen-set is not persisted. A ledger-backed version would fix it; it is not built | `trigger/watch.py` |
-| **No live GitHub forge** | The forge is a fixture. The *model* path is live; the forge protocol is real but no request leaves the machine | `forge/fake.py` |
-| **`.vigil.toml` binds one limit so far** | **Fixed 29 Nov:** INIT now reads the file at the PR's **base** sha (the PR's own copy is never read), through the fail-closed loader, and records its digest. Before, `Trigger` had no `base_sha` field, so the file was never fetched. What binds today is the **comment cap** (`review.max_comments`, `budget.max_comments`, and the operator's `VIGIL_MAX_COMMENTS`, lowest wins, ACT and the policy engine reading the same number). The other sections are parsed, clamped and recorded but **not yet consumed** by a phase | `config_loaded{source, digest, present, fail_closed, overrides_rejected}` |
-| **A kill withdraws the staged review, except in one window** | **Fixed 29 Nov:** a kill after staging now deletes the pending review (`compensation_write` + `review_discarded{reason:"cancelled"}`), bounded by `compensation_timeout_s`, and the run reports `aborted`, not `done`. The stage tool notes the review id *write-ahead*, so a kill landing **during** the stage call is withdrawn too. **What remains:** a kill that cancels the HTTP request *before the forge's answer arrives* cannot know whether a review was created; that needs a reconcile-by-marker on the next run, which is not built. A failed withdrawal is recorded as `review_left_pending`, never hidden | `cancelled`, `compensation_write`, `review_discarded`, `run_end{status:"aborted", review_state:"discarded"}` |
-| **One policy rule is latent, one is a tripwire** | `R-DISCARD` cannot fire: no `discard_review` tool exists (a kill withdraws a staged review through the compensation path instead). `R-REVIEW-EVENT` is a tested tripwire for a future tool with an `event` argument. **Fixed 29 Nov:** `R-REPEAT` now receives the run's denied calls and keys them by argument *values* (it hashed the keys only); `R-EXEC-NOSANDBOX` is an allowlist (`docker`, `process`) and the context reports the sandbox actually attached instead of assuming `docker`. The fall-through is still DENY | `tests/policy/test_dead_rules.py`, `tests/policy/test_repeat_and_exec_rules.py` |
-| **The shipped trace is unsigned** | `key_kind: "none"`: the judge path has no key, so its seal proves integrity since sealing and never who sealed it. **Fixed 29 Nov:** runs now *use* an operator key when one exists. Before, `Orchestrator.finish` sealed with no signer, so even a provisioned key produced unsigned traces. `vigil audit keygen` creates one (mode 600, never overwritten), the trace declares its public key in `run_start`, and `vigil audit verify TRACE --pubkey KEY --require-signature` checks it. A key readable by others is refused and the run says `seal_unsigned:insecure_key_mode` | `seal{key_kind, sig, pubkey_fp}`, `run_start{pubkey}` |
+| **The watcher's own seen-set is in-process** | **Covered since 29 Nov by the store:** the watcher and the webhook run *durably*, so a restarted watcher or a redelivered webhook is refused for a head already on record (`RunAlreadyRecorded`, keyed on repo + PR + head + mode). The in-memory seen-set still exists as the first, cheaper filter | `vigil.db` `runs` row |
+| **The live GitHub forge is not in the judged path** | **Built 29 Nov:** [`forge/github.py`](src/vigil/forge/github.py) reviews real pull requests (`--repo owner/name`). It is tested end to end against an in-memory GitHub (15 tests on recorded REST shapes) and was run once against github.com **read-only** (a shadow review of `psf/requests#7502`). It has **not** posted a review to a real repository from this build: that needs a token and a repository that wants one. `make judge` stays on fixtures so it needs no network | `forge/github.py`, `tests/forge/test_github_forge.py` |
+| **`.vigil.toml`: six controls bind, the rest are recorded** | Read at the PR's **base** sha only (a PR cannot loosen its own review), through the fail-closed, lower-only loader. **Binding:** the comment cap, `[triggers]` size caps, `[paths] ignore`, `[budget]` caps (lower only, applied before any spend), `[review] max_comments_per_file` and `min_severity_inline` (inline only — a held-back finding stays in the summary). Other sections (`[autofix]`, `[push]`, `[labels]`, `[gather]`, …) are parsed, clamped and recorded but drive no feature, because those features are not built | `config_loaded{source, digest, present, fail_closed, overrides_rejected, budget_tightened}`, `gather{ignored}` |
+| **A kill withdraws what it staged — with one stated outcome** | A kill after staging, *during* staging (the id is noted write-ahead) or while the create request is **in flight** (reconciled by the run's marker) withdraws the pending review through the policy-checked `discard_review` tool, and the run is `aborted`. The one outcome it cannot rule out: a forge that is unreachable during the withdrawal. That is recorded as `review_left_pending` or `review_outcome_unknown` — a pending review is visible to nobody but the bot — and never reported as success | `cancelled`, `compensation_write`, `review_discarded`, `run_end{status:"aborted"}` |
+| **Durable state is opt-in** | `--durable` (and always for the watcher and the webhook) records the run, its checkpoints and the effects ledger in `$VIGIL_HOME/vigil.db`, enforces one review per head and `VIGIL_DAILY_BUDGET_USD`. A plain `vigil run` stays ephemeral so a demo can be repeated. There is no `vigil resume` command yet: the checkpoints are written, a resume CLI is not built | `vigil.db` |
+| **One rule is a tripwire** | `R-REVIEW-EVENT` cannot fire today (no tool takes an `event` argument; the GitHub forge can only send `COMMENT`). It is tested through the real engine for the day one does. `R-DISCARD`, `R-REPEAT` and `R-EXEC-NOSANDBOX` all fire through the real wiring since 29 Nov | `tests/policy/` |
+| **The judged trace is unsigned; a signed one ships beside it** | The judge path has no operator key, so `evidence/review/run.jsonl` proves integrity, not authorship. `make judge` also signs a run with a throwaway key and verifies it (and refuses it under another key): that signed trace and its public key are in `evidence/audit/signed/`. With your own key (`vigil audit keygen`) every run is signed | `seal{key_kind, sig, pubkey_fp}`, `run_start{pubkey}` |
+| **48 settings are reserved** | Declared in `Settings` for features not built (a GitHub App identity, webhook rate limits, multi-run leases, context gathering beyond diff and CI). Setting one changes nothing; `config.RESERVED_SETTINGS` lists them and a test fails if one is wired or added without updating that list | `tests/unit/test_settings_are_consumed.py` |
 | **A dashboard kill of another process is a request** | It writes a kill file the run polls every 200 ms and answers `202 requested`, not `fired`. It only reaches runs with an unsealed trace on this host | `kill_requested` in that run's trace |
 
 **The important part:** missing rules can only *deny*, never allow. A partial policy table is safe
@@ -503,7 +575,7 @@ vigil/
 ├── evidence/            the raw output behind every claim in this file
 ├── .env.example         every key it needs, none of the secrets
 ├── .agentware.toml      track + one-line pitch
-├── src/vigil/           <!--V:modules-->105<!--/V:modules--> modules, <!--V:src_lines-->24,332<!--/V:src_lines--> lines
+├── src/vigil/           <!--V:modules-->105<!--/V:modules--> modules, <!--V:src_lines-->24,474<!--/V:src_lines--> lines
 │   ├── policy/          the rule table (code, not a prompt)
 │   ├── analyzers/       8 deterministic rules
 │   ├── trace/           the sealed, chained audit trail
@@ -515,7 +587,7 @@ vigil/
 │   ├── trigger/         the autonomous watcher
 │   ├── shadow/          a forge that cannot write, so a preview is structurally safe
 │   └── cli/             run · eval · score · watch · monitor · kill · audit · doctor
-├── tests/               <!--V:tests-->1232<!--/V:tests--> tests, <!--V:test_lines-->16,532<!--/V:test_lines--> lines, offline, ~2.4 s
+├── tests/               <!--V:tests-->1240<!--/V:tests--> tests, <!--V:test_lines-->16,702<!--/V:test_lines--> lines, offline, ~2.4 s
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/fx03/       the bundled pull request
 └── traces/              real runs, start to finish

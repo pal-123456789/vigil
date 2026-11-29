@@ -14,9 +14,9 @@ SHOT 5 - the grounding gate
 SHOT 7 - the audit trail
 ==============================================================================
   pristine trace:
-    OK  /tmp/vigil-demo-dln63zq0/run.jsonl
-    events     57
-    head       909df092ba3e6747001852790bc594a72d672b55b820114842e018c014dd0896
+    OK  /tmp/vigil-demo-mwd7b8l8/run.jsonl
+    events     58
+    head       90b3a4d963502b35cc813ee1f5e942da70b5d11af259b1af504e10c8ece3d207
     sealed     yes
     signature  none: integrity since sealing only; this says nothing about who sealed it
     key        none
@@ -24,7 +24,7 @@ SHOT 7 - the audit trail
   changing event 1 (run_start): phase 'INIT' -> 'TAMPERED'
 
   tampered trace:
-    BROKEN  /tmp/vigil-demo-dln63zq0/tampered.jsonl
+    BROKEN  /tmp/vigil-demo-mwd7b8l8/tampered.jsonl
     events     0
     head       847e4febfe1c429a14d7a66675ec721211b2e9487306986f7c1060f8d80766db
     sealed     no

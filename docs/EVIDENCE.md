@@ -33,18 +33,31 @@ One review staged and submitted, with the hash chain verifying and the trace sea
 from the deterministic analyzers plus the **live model's recorded answer**, replayed from the committed
 cassette, so this is a genuine model finding produced without a key.
 
-*Limit:* this is a fixture forge, not GitHub. The forge protocol is real — the same call shape, the same
-staged-then-submitted split — but no network request leaves the machine.
+*Limit:* this is a fixture forge, not GitHub, so the judged path needs no network and no token. The live
+GitHub forge (`forge/github.py`) is tested separately against an in-memory GitHub and was run read-only
+against a real public pull request; it is not part of this verdict.
 
-## 3. The audit trail — `audit/verify.txt`, `audit/demo_shots.txt`
+## 3. The audit trail — `audit/verify.txt`, `audit/demo_shots.txt`, `audit/signed/`
 
 The produced trace verifies. Then one event is altered and `verify` reports `BROKEN`, names the first bad
 sequence number, and exits 1. The same file shows the grounding gate **keeping** a real quote and
 **rejecting** an invented one.
 
-*Limit:* tamper-*evident*, not tamper-*proof*. Anyone can rewrite the whole chain; what they cannot do is
-rewrite it quietly and leave the seal consistent. The run id is published in the review body;
-the chain head is not.
+**Signing, end to end.** The judge generates a throwaway operator key (held only in memory for one run,
+never written or shipped), runs a signed review into `audit/signed/run.jsonl`, keeps the **public** key in
+`audit/signed/public_key.txt`, and requires `vigil audit verify --pubkey <it> --require-signature` to pass
+(`audit/signed.txt`) and the same trace under another key to fail (`audit/signed_wrong_key.txt`). Anyone
+can repeat the check:
+
+```bash
+uv run vigil audit verify evidence/audit/signed/run.jsonl \
+  --pubkey "$(cat evidence/audit/signed/public_key.txt)" --require-signature
+```
+
+*Limit:* tamper-*evident*, not tamper-*proof*. Anyone can rewrite an UNSIGNED chain; what they cannot do is
+rewrite it quietly and leave the seal consistent. A signed trace adds authorship — but this key was
+ephemeral, so it proves "the judge run that made it", not a person. The run id is published in the
+review body; the chain head is not.
 
 ## 4. Is it USEFUL? — `score/offline.*`, `score/replay.*`
 

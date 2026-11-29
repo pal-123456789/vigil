@@ -6,7 +6,7 @@ degraded    llm, verify
   no model was consulted; deterministic analyzers only
 status      done
 run         r_c4008917fbc11368
-events      56
+events      57
 chain       ok
 sealed      yes
 trace       /home/lenovo/src/vigil/evidence/determinism/a/run.jsonl

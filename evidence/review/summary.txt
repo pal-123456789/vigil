@@ -7,8 +7,8 @@ degraded    verify
   the tests were NOT run in a sandbox; the review says so
 status      done
 run         r_86d12953dd4174b8
-events      57
+events      58
 chain       ok
 sealed      yes
 trace       /home/lenovo/src/vigil/evidence/review/run.jsonl
-reasons     verify
+reasons     verify, unanchored:1

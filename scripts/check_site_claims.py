@@ -25,7 +25,6 @@ Run: `uv run python scripts/check_site_claims.py`
 from __future__ import annotations
 
 import pathlib
-import sys
 
 SITE = pathlib.Path(__file__).resolve().parents[1] / "site"
 PAGES = {p.name: p.read_text(encoding="utf-8") for p in sorted(SITE.glob("*.html"))}
@@ -114,7 +113,9 @@ def main() -> int:
         checks += 1
         for name, body in PAGES.items():
             if phrase in body:
-                failures.append(f"{name}: claims something that is no longer true -> {phrase!r}\n    why it is wrong: {why}")
+                failures.append(
+                    f"{name}: claims something that is no longer true -> {phrase!r}\n    why it is wrong: {why}"
+                )
 
     for phrase, why in REQUIRED:
         checks += 1

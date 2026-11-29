@@ -607,6 +607,15 @@ passes only if the latch landed there *and* the real home is unchanged. The test
 `HOME` and `VIGIL_HOME` per test (`tests/conftest.py`), so no test can read or write the developer's.
 And `vigil run` says, before it starts, when a latch is present and how to remove it.
 
+**The second leak, caught by the first fix.** The very next fresh-clone run failed the new check: the
+kill-all was "accepted", yet no latch appeared in the judge's home. The judge's cleanup was
+`pkill -f 'vigil.cli monitor'`, and the real command line is `.venv/bin/vigil monitor`, so it matched
+nothing: **every `make judge` left a dashboard server running.** The next run's server could not bind the
+fixed port, and its checks were answered by the previous run's server, which latched its own, already
+deleted, home. Without the isolated-home assertion this would have kept passing. Now the server gets a
+free port, its own process group, an explicit stop and an EXIT trap; two consecutive fresh-clone runs
+are green with zero server processes left behind.
+
 **The lesson.** A verdict command has a side-effect budget of zero. "It passed" is not enough; it has to
 leave the machine as it found it, and the only way to know is to assert on the state outside the
 sandbox the check thinks it is in.

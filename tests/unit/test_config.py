@@ -87,7 +87,7 @@ def test_config_01_defaults_match_mod00_section_9() -> None:
     assert settings.home == Path.home() / ".vigil"
     assert settings.trace_dir == Path("traces")
     assert settings.docker_image == "vigil/sandbox-py:0.1"
-    assert settings.pool_size == 1
+    assert settings.sandbox_cpus == 2
     assert settings.max_concurrent_runs == 1
     assert settings.monitor_port == 8700
     assert settings.fixed_clock is False
@@ -134,7 +134,7 @@ def test_config_03_dotenv_is_parsed_and_never_overrides_real_env(tmp_path: Path)
         "VIGIL_MODE=live\n"
         "GITHUB_TOKEN=token-from-file\n"
         'export VIGIL_DOCKER_IMAGE="vigil/other:2"\n'
-        "VIGIL_POOL_SIZE=4\n"
+        "VIGIL_SANDBOX_CPUS=1\n"
         "not a key value line\n",
         encoding="utf-8",
     )
@@ -146,12 +146,12 @@ def test_config_03_dotenv_is_parsed_and_never_overrides_real_env(tmp_path: Path)
         "VIGIL_MODE",
         "GITHUB_TOKEN",
         "VIGIL_DOCKER_IMAGE",
-        "VIGIL_POOL_SIZE",
+        "VIGIL_SANDBOX_CPUS",
     }
     settings = load_settings(env={"VIGIL_MODE": "offline"}, dotenv_path=dotenv)
     assert settings.mode == "offline"  # the real environment wins
     assert settings.docker_image == "vigil/other:2"  # quotes stripped
-    assert settings.pool_size == 4
+    assert settings.sandbox_cpus == 1
     assert settings.github_token is not None
     assert settings.github_token.get_secret_value() == "token-from-file"
     # A missing file is not an error, and no file is read without being asked for.

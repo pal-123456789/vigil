@@ -110,7 +110,9 @@ class ActPhase(BasePhase):
                 {"call_id": call.call_id, "token_id": out.rule_id or "", "expires": ""},
             )
             return self.ok({"reasons": ["approval_required"]})
-        if out.status != "ok":
+        # `skipped` with a payload is the effects ledger saying the previous attempt of a RESUMED run already
+        # staged this exact review (or the forge confirmed it on reconcile): the same review, not a failure.
+        if not (out.status == "ok" or (out.status == "skipped" and out.payload)):
             # A refused or failed write is not a crash. The run finishes and explains.
             ctx.reasons(f"stage_review:{out.status}")
             return self.ok({"review": None})

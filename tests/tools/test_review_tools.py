@@ -283,7 +283,11 @@ def test_stage_arguments_that_must_be_refused(bad: dict[str, Any]) -> None:
         {"review_id": ""},
         {"review_id": "x" * 65},
         {"body": "x" * 60_001},
-        {"event": "APPROVE"},
+        # `event` is part of the schema since 29 Nov so R-REVIEW-EVENT can see it: "APPROVE" is refused by
+        # the policy engine and the handler (tests/policy/test_review_event_is_live.py); only a MALFORMED
+        # event is the schema's business.
+        {"event": ""},
+        {"event": "x" * 33},
         {"review_id": 5},
     ],
 )

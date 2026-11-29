@@ -282,8 +282,9 @@ def _arg(args: Any, name: str, default: Any = None) -> Any:
 def _review_only_comment(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
     """Row 28: the only review event is COMMENT. Vigil never approves and never requests changes.
 
-    `event` is not in the argument schema at all, so this can only fire if a future change adds
-    one -- which is exactly when a reader wants the rule to already exist.
+    ``submit_review`` takes an ``event`` argument (default COMMENT) and its schema accepts any short
+    string, so THIS rule is what refuses APPROVE or REQUEST_CHANGES -- a live rule, proven through the
+    real dispatcher, not a tripwire waiting for a future tool (it was one until 29 Nov).
     """
     if spec.name != "submit_review":
         return False

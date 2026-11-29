@@ -51,6 +51,8 @@ class Budget:
     wall_s: float = 0.0
     cache_read_tokens: int = 0
     reserve_mode: bool = False
+    #: Extra tool calls granted in reserve mode (VIGIL_RESERVE_TOOL_CALLS), set by build_run.
+    reserve_tool_calls: int = 0
     exhausted_caps: list[str] = field(default_factory=list)
     _held: Decimal = Decimal("0")
     _steps: int = 0
@@ -167,7 +169,11 @@ class Budget:
 
     # -- other charges ---------------------------------------------------------
     def charge_tool_call(self, count: int = 1) -> None:
-        if self.tool_calls + count > self.limits.max_tool_calls:
+        # In reserve mode (entered when a cap was hit) the run may spend `reserve_tool_calls` MORE calls,
+        # so it can still stage and submit the review that explains why it stopped. enter_reserve_mode()
+        # always promised this; until 29 Nov nothing granted the reserve, so it changed nothing.
+        limit = self.limits.max_tool_calls + (self.reserve_tool_calls if self.reserve_mode else 0)
+        if self.tool_calls + count > limit:
             self._exhaust("tool_calls")
             raise BudgetExhausted("tool_calls")
         self.tool_calls += count

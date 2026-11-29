@@ -56,6 +56,9 @@ async def submit_review(args: SubmitReviewArgs, ctx: "ToolCtx") -> SubmitReviewR
     forge = ctx.deps.forge
     if forge is None:
         raise PermanentError("forge", None, "no forge bound")
+    if str(args.event).upper() != "COMMENT":
+        # Second layer: R-REVIEW-EVENT already denies this before the handler can run.
+        raise PermanentError("forge", None, f"Vigil only ever submits COMMENT reviews, not {args.event!r}")
     from vigil.models import ReviewHandle
 
     handle = ReviewHandle(review_id=args.review_id, state="PENDING", repo=ctx.repo, pr=ctx.pr)

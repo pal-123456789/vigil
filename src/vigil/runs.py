@@ -8,6 +8,10 @@ replay paths share the exact code the live path uses.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -53,7 +57,44 @@ class WiredRun:
     cancels: CancelRegistry | None = None
 
     async def drive(self) -> Any:
-        return await self.orchestrator.drive()
+        """Drive the run; a durable run renews its lease while it works (``VIGIL_LEASE_RENEW_S``).
+
+        The lease is what lets ``vigil resume`` tell a crashed run (lease expired) from one that is still
+        alive in another process (lease live): a live lease is never stolen.
+        """
+        store = getattr(self.ctx, "store", None)
+        beat = None
+        if (
+            store is not None
+            and getattr(self.ctx, "owns_store", False)
+            and callable(getattr(store, "renew_lease", None))
+        ):
+            beat = asyncio.ensure_future(_heartbeat(store, self.run_id, self.ctx.settings))
+        try:
+            return await self.orchestrator.drive()
+        finally:
+            if beat is not None:
+                beat.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await beat
+
+
+async def _heartbeat(store: Any, run_id: str, settings: Any) -> None:
+    """Renew the durable run's lease every ``lease_renew_s`` for ``lease_s``. Never raises."""
+    every = max(0.05, float(getattr(settings, "lease_renew_s", 2) or 2))
+    ttl = max(every * 2, float(getattr(settings, "lease_s", 10) or 10))
+    while True:
+        await asyncio.sleep(every)
+        with contextlib.suppress(Exception):
+            store.renew_lease(run_id, os.getpid(), ttl_s=ttl)
+
+
+class RunNotResumable(VigilError):
+    """``vigil resume`` refused: the run is finished, unknown, has no checkpoint, or is alive elsewhere."""
+
+    def __init__(self, run_id: str, why: str) -> None:
+        self.run_id = run_id
+        super().__init__(f"cannot resume {run_id}: {why}")
 
 
 class RunAlreadyRecorded(VigilError):
@@ -185,10 +226,12 @@ def _build_gateway(*, mode: str, settings: Any, budget: Budget, home: Path) -> A
 
     routes = RouteTable()
     # The environment may point a purpose at another model; a prompt never can.
+    # VIGIL_MODEL_DEEP routes the second-look purposes (critique, diagnosis) -- it was declared and every
+    # purpose read model_analyze instead.
     for purpose, attr in (
         ("analyze", "model_analyze"),
-        ("critique", "model_analyze"),
-        ("diagnose", "model_analyze"),
+        ("critique", "model_deep"),
+        ("diagnose", "model_deep"),
     ):
         chosen = getattr(settings, attr, None)
         if chosen:
@@ -246,6 +289,7 @@ def build_run(
     cancels = registry_of_cancels or CancelRegistry()
     cancel = cancels.new_run(rid)
     budget = Budget.from_limits(limits_from_settings(settings))
+    budget.reserve_tool_calls = max(0, int(getattr(settings, "reserve_tool_calls", 0) or 0))
 
     home = vigil_home(settings)
     path = Path(trace_path) if trace_path is not None else trace_dir_for(settings) / f"{rid}.jsonl"
@@ -257,7 +301,9 @@ def build_run(
     if durable and store is None:
         from vigil.store.sqlite import RunExists, SqliteRunStore
 
-        store = SqliteRunStore.from_settings(settings, clock, path=home / "vigil.db")
+        # The STORE keeps wall time even when the run's clock is fixed: a lease measured on a frozen clock
+        # would never expire, and `vigil resume` could never take over a crashed run.
+        store = SqliteRunStore.from_settings(settings, SystemClock(), path=home / "vigil.db")
         owns_store = True
         given = getattr(deps, "forge", None) if deps is not None else None
         try:
@@ -282,11 +328,16 @@ def build_run(
         daily = Decimal(str(getattr(settings, "daily_budget_usd", 0) or 0))
         if daily > 0:
             remaining = daily - store.spend_today()
-            if remaining <= 0:
+            # VIGIL_MIN_RUN_USD: a run that could not afford even a minimal review is not started at all
+            # -- starting it would only produce a half-review that runs out of money midway.
+            floor = Decimal(str(getattr(settings, "min_run_usd", 0) or 0))
+            if remaining <= 0 or remaining < floor:
                 store.set_status(rid, "failed", "daily_budget_exhausted")
                 store.close()
                 raise DailyBudgetExhausted(float(daily))
             budget.tighten({"max_cost_usd": float(remaining)})
+        # The lease: this process owns the run for `lease_s`, renewed by WiredRun.drive's heartbeat.
+        store.acquire_lease(rid, os.getpid(), ttl_s=float(getattr(settings, "lease_s", 10) or 10))
 
     from vigil.security.redact import Redactor
 
@@ -381,13 +432,106 @@ def build_run(
     )
 
 
+def resume_run(
+    *,
+    settings: "Settings",
+    run_id: str,
+    deps: ToolDeps | None = None,
+    registry_of_cancels: CancelRegistry | None = None,
+    gateway: Any = None,
+) -> WiredRun:
+    """Continue a durable run that a crash interrupted, from its newest checkpoint.
+
+    What makes this safe rather than merely possible:
+
+    * the checkpoint is verified against its digest before it is trusted (a tampered one raises);
+    * a run whose lease is still LIVE belongs to a process that is still working: it is refused, never
+      stolen; a finished run is refused too;
+    * the SAME trace is reopened and continued (a torn tail from the crash is cut and recorded), so the
+      audit trail is one chain across attempts, with a ``run_resumed`` event naming the phase and attempt;
+    * the budget is restored from the checkpoint's snapshot, so a resumed run cannot spend twice;
+    * every write goes through the effects ledger: a write the crashed attempt FINISHED is skipped with its
+      recorded result, and one it left in doubt is reconciled with the forge (a staged review is found by
+      the run's marker) instead of being repeated.
+    """
+    from vigil.models import BudgetSnapshot, RunState
+    from vigil.store.sqlite import RunNotFound, SqliteRunStore
+
+    db = vigil_home(settings) / "vigil.db"
+    if not db.exists():
+        raise RunNotResumable(run_id, f"no durable store at {db} (was it run with --durable?)")
+    store = SqliteRunStore.from_settings(settings, SystemClock(), path=db)
+    try:
+        try:
+            record = store.load(run_id)
+        except RunNotFound:
+            raise RunNotResumable(run_id, "no such durable run") from None
+        if record.status != "running":
+            raise RunNotResumable(run_id, f"it already finished ({record.status})")
+        if store.lease_is_live(run_id) and record.owner_pid != os.getpid():
+            raise RunNotResumable(run_id, f"a live process still holds it ({store.lease_holder(run_id)})")
+        checkpoint = store.load_checkpoint(run_id)
+        if checkpoint is None:
+            raise RunNotResumable(run_id, "it crashed before its first checkpoint; nothing was done yet")
+        trigger = Trigger.model_validate_json(record.trigger_json)
+        attempt = store.bump_attempt(
+            run_id, owner=os.getpid(), ttl_s=float(getattr(settings, "lease_s", 10) or 10)
+        )
+    except BaseException:
+        store.close()
+        raise
+
+    wired = build_run(
+        settings=settings,
+        trigger=trigger,
+        deps=deps,
+        run_id=run_id,
+        trace_path=Path(record.trace_path),
+        store=store,
+        registry_of_cancels=registry_of_cancels,
+        gateway=gateway,
+    )
+    ctx = wired.ctx
+    ctx.owns_store = True
+    ctx.resuming = True
+    ctx.attempt = attempt
+    ctx.state = RunState.model_validate(checkpoint.state).model_copy(update={"phase": checkpoint.next_phase})
+    snapshot = json.loads(checkpoint.budget_json or "{}")
+    if snapshot:
+        restored = Budget.from_snapshot(
+            limits_from_settings(settings), BudgetSnapshot.model_validate(snapshot)
+        )
+        ctx.budget = restored
+        wired.budget = restored
+        llm = getattr(ctx.deps, "llm", None)
+        if llm is not None and hasattr(llm, "budget"):
+            llm.budget = restored
+    # Call ids continue where the crashed attempt stopped, so no id is ever issued twice in one trace.
+    ctx._call_seq = _highest_call_seq(Path(record.trace_path))
+    return wired
+
+
+def _highest_call_seq(trace_path: Path) -> int:
+    """The largest ``c_NNNN`` already used in the trace (0 when none)."""
+    import re
+
+    try:
+        text = trace_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    numbers = [int(n) for n in re.findall(r'"call_id":\s*"c_(\d{4,})"', text)]
+    return max(numbers, default=0)
+
+
 __all__ = [
     "MODES",
     "DailyBudgetExhausted",
     "RunAlreadyRecorded",
+    "RunNotResumable",
     "WiredRun",
     "build_run",
     "limits_from_settings",
+    "resume_run",
     "trace_dir_for",
     "vigil_home",
 ]

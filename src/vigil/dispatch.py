@@ -129,6 +129,31 @@ class Dispatcher:
         self._terminals.append(result)
         return result
 
+    async def _reconcile(self, spec: Any) -> dict[str, Any] | None:
+        """What an in-doubt write actually did, asked of the forge. ``None`` when it did not happen.
+
+        Only the review STAGE can be found again (by the marker every review body carries); for any
+        other write the answer is "not found", and the write is retried -- a forge that already holds
+        it refuses the duplicate itself (one review per head is also enforced by R-REVIEW-ONCE).
+        """
+        if spec.name != "stage_review":
+            return None
+        forge = getattr(self.ctx.deps, "forge", None)
+        finder = getattr(forge, "find_pending_reviews", None)
+        trig = self.ctx.trigger
+        if not callable(finder) or trig is None:
+            return None
+        from vigil.review.compose import run_marker
+
+        found = await finder(trig.repo, trig.pr, run_marker(self.ctx.run_id))
+        if not found:
+            return None
+        rid = str(found[0])
+        note = getattr(self.ctx, "note_effect", None)
+        if callable(note):
+            note("stage_review", review_id=rid, repo=trig.repo, pr=trig.pr, via="resume_reconcile")
+        return {"review_id": rid, "comments": 0, "state": "PENDING"}
+
     # -- the one entry point ---------------------------------------------------
     async def dispatch(self, call: ProposedCall, *, compensation: bool = False) -> ToolResult:
         """Dispatch one call, serialising the state-changing ones.
@@ -221,7 +246,19 @@ class Dispatcher:
                     )
                     return terminal
                 if row is not None and getattr(row, "status", None) == "pending":
-                    raise InvariantViolation("effects", "pending effect outside resume")
+                    if not getattr(self.ctx, "resuming", False):
+                        raise InvariantViolation("effects", "pending effect outside resume")
+                    # A write the previous attempt STARTED and never recorded: the process died in the
+                    # middle of it, so the forge may or may not have acted. Ask the forge; never guess.
+                    recovered = await self._reconcile(spec)
+                    if recovered is not None:
+                        self.store.record_effect(idem, result=recovered, run_id=self.ctx.run_id)
+                        terminal = self._result(
+                            call, "skipped", dec, payload=recovered, reason="effect_reconciled", idem=idem
+                        )
+                        return terminal
+                    # Not found on the forge: the write never landed, so it is attempted again.
+                    self.store.fail_effect(idem, "reconciled_absent")
 
             # 8. chaos injection (a no-op unless VIGIL_CHAOS is set)
             if self.chaos is not None:
@@ -257,7 +294,10 @@ class Dispatcher:
                 token = CancelToken(name="compensation")
             tctx = self._tool_ctx(call, spec, token, idem)
             try:
-                out = await race_cancel(handler(args, tctx), token, timeout_s=spec.timeout_s)
+                # VIGIL_KILL_GRACE_S: how long a killed handler may take to unwind (close sockets, release
+                # locks) before the kill path stops waiting for it. It never delays the decision to stop.
+                grace = float(getattr(getattr(self.ctx, "settings", None), "kill_grace_s", 2) or 2)
+                out = await race_cancel(handler(args, tctx), token, timeout_s=spec.timeout_s, grace_s=grace)
                 # the handler returns its output_model; validate it so a misbehaving
                 # handler cannot smuggle an untyped payload past the contract
                 payload = spec.output_model.model_validate(out).model_dump(mode="json")

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from vigil.clock import FixedClock
+from vigil.clock import SystemClock
 from vigil.config import RESERVED_SETTINGS, Settings, load_settings
 from vigil.forge.fake import FixtureForge, load_fixture
 from vigil.models import Trigger
@@ -67,7 +67,7 @@ def _durable(home: Path, daily: str) -> object:
 
 def _spend(home: Path, usd: str) -> None:
     fx = load_fixture("fx02")
-    store = SqliteRunStore.from_settings(load_settings({}), FixedClock(), path=home / "vigil.db")
+    store = SqliteRunStore.from_settings(load_settings({}), SystemClock(), path=home / "vigil.db")
     rid = "r_00000000000000aa"
     store.create_run(
         Trigger(kind="eval", repo=fx.repo, pr=fx.pr, head_sha=fx.head_sha, mode="offline"),

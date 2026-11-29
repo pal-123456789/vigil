@@ -142,6 +142,10 @@ class SubmitReviewArgs(BaseModel):
     body: str = Field(max_length=60_000)
     comments: int = 0
     accept_heads: list[str] = []
+    #: The review event. A free string ON PURPOSE: the schema does not decide what is allowed, the
+    #: policy engine does (R-REVIEW-EVENT denies anything but COMMENT), the handler refuses again, and
+    #: the GitHub forge can only ever send COMMENT. Three layers, each tested on its own.
+    event: str = Field(default="COMMENT", min_length=1, max_length=32)
 
 
 class SubmitReviewResult(BaseModel):

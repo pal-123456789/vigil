@@ -233,16 +233,19 @@ class Orchestrator:
     # -- the drive loop --------------------------------------------------------
     async def drive(self) -> Any:
         st = self.state
+        # A reopened trace that cut a torn tail (a crash mid-write) says so, in the chain, before anything
+        # else. The audit trail must not silently change underneath a reader.
+        repaired = int(getattr(self.ctx.trace, "repaired_bytes", 0) or 0)
+        if repaired:
+            self.ctx.record("trace_repaired", {"dropped_bytes": repaired, "reason": "torn_tail_cut"})
         if st.phase == "INIT":
-            # A resumed run that cut a torn tail says so, in the chain, before anything else. The
-            # audit trail must not silently change underneath a reader.
-            repaired = int(getattr(self.ctx.trace, "repaired_bytes", 0) or 0)
-            if repaired:
-                self.ctx.record(
-                    "trace_repaired",
-                    {"dropped_bytes": repaired, "reason": "torn_tail_cut"},
-                )
             self.ctx.record("run_start", self._run_start_data())
+        else:
+            # `vigil resume`: the same trace continues -- one chain across attempts -- and says where from.
+            self.ctx.record(
+                "run_resumed",
+                {"from_phase": st.phase, "attempt": int(getattr(self.ctx, "attempt", 1) or 1)},
+            )
 
         phase = st.phase
         while phase not in TERMINAL:

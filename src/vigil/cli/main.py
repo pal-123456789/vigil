@@ -34,6 +34,23 @@ app.add_typer(audit_app)
 app.add_typer(policy_app)
 
 
+@app.callback()
+def _root() -> None:
+    """An autonomous pull-request reviewer with policy-as-code and a sealed trace."""
+    # VIGIL_LOG_LEVEL: declared and read by nothing until 29 Nov. Logs go to stderr, never into a trace.
+    import logging
+
+    try:
+        from vigil.config import load_settings
+
+        level = str(load_settings().log_level or "INFO").upper()
+    except Exception:  # noqa: BLE001 - a bad setting must not stop the CLI from printing its own error
+        level = "INFO"
+    numeric = getattr(logging, level, logging.INFO)
+    logging.basicConfig(level=numeric, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger().setLevel(numeric)  # basicConfig is a no-op once a handler exists
+
+
 def _fail(exc: Exception) -> None:
     typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
     raise typer.Exit(code=1)
@@ -266,9 +283,12 @@ def _attach_sandbox(deps: Any, tree: Path | None) -> None:
     The choice is printed because it changes what a green result MEANS: a container is isolated, the
     process fallback is not. A reader should never have to infer that from the trace afterwards.
     """
+    from vigil.config import load_settings
     from vigil.sandbox.process import select_sandbox
 
-    chosen, why = select_sandbox()
+    settings = load_settings()
+    # VIGIL_DOCKER_IMAGE and VIGIL_SANDBOX_* (memory, swap, cpus, pids -- lower-only) reach the container.
+    chosen, why = select_sandbox(image=settings.docker_image, settings=settings)
     deps.sandbox = chosen
     if tree is not None:
         deps.extras["tree"] = Path(tree)
@@ -661,6 +681,132 @@ def kill(
     raise typer.Exit(code=0 if delivered else 5)
 
 
+def _forge_for_record(repo: str, forge_kind: str, settings: Any) -> Any:
+    """The forge a recorded run used: its fixture (``fake/<name>``), or GitHub."""
+    from vigil.forge.fake import FixtureForge, load_fixture
+
+    owner, _, name = repo.partition("/")
+    if forge_kind != "github" and owner == "fake" and name:
+        return FixtureForge(load_fixture(name))
+    from vigil.forge.github import github_forge_from_settings
+
+    return github_forge_from_settings(settings)
+
+
+@app.command()
+def resume(
+    run_id: Annotated[str | None, typer.Argument(help="the durable run to continue")] = None,
+    stale: Annotated[
+        bool, typer.Option("--stale", help="resume EVERY durable run whose process died (lease expired)")
+    ] = False,
+    json_out: Annotated[bool, typer.Option("--json", help="print the summaries as JSON")] = False,
+) -> None:
+    """Continue a durable run that a crash interrupted, from its newest verified checkpoint.
+
+    The same trace continues (one hash chain across attempts, with a run_resumed event), the budget is
+    restored, a write the crashed attempt finished is not repeated, and one it left in doubt is
+    reconciled with the forge. A run still held by a live process is never taken over.
+    """
+    from vigil.config import load_settings
+    from vigil.runs import RunNotResumable, resume_run, vigil_home
+    from vigil.runtime import ToolDeps
+    from vigil.store.sqlite import SqliteRunStore
+    from vigil.trace.writer import verify_file
+
+    settings = load_settings()
+    targets: list[str] = []
+    if stale:
+        db = vigil_home(settings) / "vigil.db"
+        if db.exists():
+            from vigil.clock import SystemClock
+
+            store = SqliteRunStore.from_settings(settings, SystemClock(), path=db)
+            targets = [r.run_id for r in store.stale_runs()]
+            store.close()
+        if not targets:
+            typer.echo("no stale durable run: nothing to resume")
+            raise typer.Exit(code=0)
+    elif run_id:
+        targets = [run_id]
+    else:
+        _fail(VigilError("name a run id, or pass --stale"))
+
+    results: list[dict[str, Any]] = []
+    worst = 0
+    for rid in targets:
+        try:
+            from vigil.clock import SystemClock
+
+            probe = SqliteRunStore.from_settings(
+                settings, SystemClock(), path=vigil_home(settings) / "vigil.db"
+            )
+            try:
+                record = probe.load(rid)
+            finally:
+                probe.close()
+            deps = ToolDeps(forge=_forge_for_record(record.repo, record.forge, settings))
+            wired = resume_run(settings=settings, run_id=rid, deps=deps)
+        except (RunNotResumable, VigilError) as exc:
+            typer.secho(str(exc), fg=typer.colors.YELLOW, err=True)
+            worst = max(worst, 1)
+            continue
+        summary = asyncio.run(wired.drive())
+        verdict = verify_file(wired.trace_path)
+        results.append(
+            {
+                "run_id": rid,
+                "status": summary.get("status"),
+                "attempt": int(getattr(wired.ctx, "attempt", 1)),
+                "chain_ok": bool(verdict.get("ok")),
+                "events": int(verdict.get("n", 0)),
+                "trace": str(wired.trace_path),
+            }
+        )
+        if not verdict.get("ok"):
+            worst = 2
+    if json_out:
+        typer.echo(json.dumps(results, indent=2, sort_keys=True))
+    else:
+        for r in results:
+            typer.echo(
+                f"resumed     {r['run_id']}  attempt {r['attempt']}  status {r['status']}  "
+                f"chain {'ok' if r['chain_ok'] else 'BROKEN'}  events {r['events']}"
+            )
+    raise typer.Exit(code=worst)
+
+
+@app.command("runs")
+def runs_cmd(
+    status: Annotated[str | None, typer.Option(help="only runs with this status")] = None,
+    stale: Annotated[bool, typer.Option("--stale", help="only running runs whose process died")] = False,
+    limit: Annotated[int, typer.Option(help="how many, newest first")] = 20,
+) -> None:
+    """The durable run history in $VIGIL_HOME/vigil.db: status, attempt, cost and lease."""
+    from vigil.clock import SystemClock
+    from vigil.config import load_settings
+    from vigil.runs import vigil_home
+    from vigil.store.sqlite import SqliteRunStore
+
+    settings = load_settings()
+    db = vigil_home(settings) / "vigil.db"
+    if not db.exists():
+        typer.echo(f"no durable store at {db}: run with --durable (the watcher and the webhook always are)")
+        raise typer.Exit(code=0)
+    store = SqliteRunStore.from_settings(settings, SystemClock(), path=db)
+    rows = store.stale_runs(limit=limit) if stale else store.list_runs(status=status, limit=limit)
+    store.close()
+    if not rows:
+        typer.echo("no runs match")
+        raise typer.Exit(code=0)
+    typer.echo(f"{'run':<20} {'status':<12} {'phase':<10} {'try':>3} {'cost $':>9}  repo#pr")
+    for r in rows:
+        typer.echo(
+            f"{r.run_id:<20} {r.status:<12} {r.phase:<10} {r.attempt:>3} {r.cost_micros / 1_000_000:>9.4f}  "
+            f"{r.repo}#{r.pr}"
+        )
+    raise typer.Exit(code=0)
+
+
 @app.command("clear-latch")
 def clear_latch_cmd() -> None:
     """Remove the STOP latch, so new runs are allowed again."""
@@ -756,6 +902,10 @@ def watch(
     ] = "fx03,fx04,fx05",
     mode: Annotated[str, typer.Option(help="offline | replay | live")] = "replay",
     shadow: Annotated[bool, typer.Option("--shadow", help="compose each review and write nothing")] = False,
+    repo: Annotated[
+        str | None,
+        typer.Option(help="watch a REAL GitHub repository (owner/name) instead of the fixtures"),
+    ] = None,
 ) -> None:
     """Run unattended: poll for pull requests and review each new push.
 
@@ -781,38 +931,55 @@ def watch(
     settings = load_settings()
     home = Path(_os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
     names = [n.strip() for n in fixtures.split(",") if n.strip()]
-    forge = _FixtureWatchForge(names)
+    forge: Any = _FixtureWatchForge(names)
+    github: Any = None
+    if repo:
+        # A real repository: the watcher lists its open pull requests, each review runs on GitHub.
+        from vigil.forge.github import GitHubRepoWatch, github_forge_from_settings
+
+        github = github_forge_from_settings(settings)
+        if not github.authenticated and not shadow:
+            _fail(VigilError("watching a real repository needs GITHUB_TOKEN, or --shadow to write nothing"))
+        allowed = {r.lower() for r in (getattr(settings, "allowed_repos", ()) or ())}
+        if allowed and repo.lower() not in allowed:
+            _fail(VigilError(f"{repo} is not in VIGIL_ALLOWED_REPOS"))
+        forge = GitHubRepoWatch(github, repo)
     cancels = CancelRegistry()
     cancel = cancels.new_run("watch")
 
     async def review(request: Any) -> str:
         """One review, using the same pipeline as `vigil run`."""
         fixture = getattr(request.snapshot, "_fixture", None)
-        repo = getattr(fixture, "repo", request.repo)
+        target = getattr(fixture, "repo", request.repo)
         # A review needs a forge that can SERVE the pull request, and the watch forge cannot: it lists
         # candidates and nothing more. Using it here made every review fail with 0 findings while the
         # watcher reported a successful review -- a wiring defect that looked like a working trigger.
         from vigil.forge.fake import FixtureForge
 
-        review_forge: Any = FixtureForge(fixture) if fixture is not None else forge
+        review_forge: Any = FixtureForge(fixture) if fixture is not None else (github or forge)
         if shadow:
             from vigil.shadow.forge import ShadowForge
 
             review_forge = ShadowForge(review_forge)
-        wired = build_run(
-            settings=settings,
-            trigger=Trigger(
-                kind="watch",
-                repo=repo,
-                pr=request.pr,
-                head_sha=request.head_sha,
-                mode=mode,  # type: ignore[arg-type]
-            ),
-            deps=ToolDeps(forge=review_forge),
-            trace_path=home / "traces" / f"watch-{request.pr}-{request.head_sha[:8]}.jsonl",
-            # Unattended: a restarted watcher must not review a head it already reviewed.
-            durable=True,
-        )
+        from vigil.runs import RunAlreadyRecorded
+
+        try:
+            wired = build_run(
+                settings=settings,
+                trigger=Trigger(
+                    kind="watch",
+                    repo=target,
+                    pr=request.pr,
+                    head_sha=request.head_sha,
+                    mode=mode,  # type: ignore[arg-type]
+                ),
+                deps=ToolDeps(forge=review_forge),
+                trace_path=home / "traces" / f"watch-{request.pr}-{request.head_sha[:8]}.jsonl",
+                # Unattended: a restarted watcher must not review a head it already reviewed.
+                durable=True,
+            )
+        except RunAlreadyRecorded:
+            return "skipped: this head was already reviewed (durable record)"
         summary = await wired.drive()
         n = len(wired.ctx.state.findings)
         return f"{summary.get('status')}, {n} finding(s)"
@@ -832,11 +999,36 @@ def watch(
         on_event=on_event,
         home=home,
     )
+    what = f"{repo} on GitHub" if repo else f"{len(names)} fixture(s)"
     typer.secho(
-        f"watching {len(names)} fixture(s) every {interval:g}s  (STOP file halts it)",
+        f"watching {what} every {interval:g}s  (STOP file halts it)",
         fg=typer.colors.GREEN,
         bold=True,
     )
+    # Recovery first: a durable run a crash left behind (its lease expired) is finished before new work.
+    try:
+        from vigil.clock import SystemClock
+        from vigil.runs import resume_run, vigil_home
+        from vigil.store.sqlite import SqliteRunStore
+
+        db = vigil_home(settings) / "vigil.db"
+        if db.exists():
+            store = SqliteRunStore.from_settings(settings, SystemClock(), path=db)
+            stale = [(r.run_id, r.repo, r.forge) for r in store.stale_runs()]
+            store.close()
+            for rid, rrepo, kind in stale:
+                typer.secho(
+                    f"  resuming {rid} ({rrepo}), left running by a crashed process", fg=typer.colors.CYAN
+                )
+                resumed = resume_run(
+                    settings=settings,
+                    run_id=rid,
+                    deps=ToolDeps(forge=_forge_for_record(rrepo, kind, settings)),
+                )
+                done = _asyncio.run(resumed.drive())
+                typer.secho(f"  resumed  {rid}: {done.get('status')}", fg=typer.colors.GREEN)
+    except Exception as exc:  # noqa: BLE001 - recovery must never stop the watcher from starting
+        typer.secho(f"  recovery skipped: {exc}", fg=typer.colors.YELLOW)
     try:
         _asyncio.run(watcher.run())
     except KeyboardInterrupt:
@@ -1000,9 +1192,15 @@ def serve_webhook(
     from vigil.models import Trigger
     from vigil.runs import build_run
     from vigil.runtime import ToolDeps
-    from vigil.trigger.webhook import WebhookEvent, create_webhook_app
+    from vigil.trigger.webhook import Admission, WebhookEvent, create_webhook_app
 
-    secret = _os.environ.get(secret_var, "")
+    settings = load_settings()
+    # The variable named by --secret-var, else GITHUB_WEBHOOK_SECRET from the settings; the previous secret
+    # (VIGIL_WEBHOOK_SECRET_PREVIOUS) is accepted too, so the secret can be rotated without dropping events.
+    configured = getattr(settings, "github_webhook_secret", None)
+    secret = _os.environ.get(secret_var, "") or (configured.get_secret_value() if configured else "")
+    previous = getattr(settings, "webhook_secret_previous", None)
+    previous_secret = previous.get_secret_value() if previous else ""
     if not secret:
         typer.secho(
             f"warning: {secret_var} is not set, so every request will be REJECTED. "
@@ -1011,45 +1209,58 @@ def serve_webhook(
             bold=True,
         )
 
-    settings = load_settings()
     home = Path(_os.environ.get("VIGIL_HOME") or Path.home() / ".vigil")
+    admission = Admission.from_settings(settings)
 
     async def review(event: WebhookEvent) -> str:
-        """Review one pull request, but only the fixtures this build can actually serve.
+        """Review one pull request: a bundled fixture if the repository is one, else the real repository.
 
-        The offline build has no GitHub client, so an unattended webhook can only act on a repository it
-        has a fixture for. It says so instead of pretending, and the refusal is visible in the response.
+        A real repository needs GITHUB_TOKEN; without one (or with --shadow) the review is composed and
+        nothing is written. Every review is durable: a redelivery for the same head is refused.
         """
-        name = event.repo.rsplit("/", 1)[-1]
-        try:
-            fixture = load_fixture(name)
-        except Exception:  # noqa: BLE001 - an unknown repo is a refusal, not a crash
-            typer.secho(
-                f"  refusing {event.repo}#{event.pr}: no fixture named {name!r}. This build reviews "
-                f"fixtures only; a live forge would be used here.",
-                fg=typer.colors.YELLOW,
-            )
-            return "refused: no fixture for this repository"
+        from vigil.forge.github import github_forge_from_settings
+        from vigil.runs import RunAlreadyRecorded
 
-        forge = FixtureForge(fixture)
+        owner, _, name = event.repo.partition("/")
+        forge: Any
+        repo, pr = event.repo, event.pr
+        try:
+            fixture = load_fixture(name) if owner == "fake" else None
+        except Exception:  # noqa: BLE001 - not a fixture: the real repository
+            fixture = None
+        if fixture is not None:
+            forge, repo, pr = FixtureForge(fixture), fixture.repo, fixture.pr
+        else:
+            forge = github_forge_from_settings(settings)
+            if not forge.authenticated and not shadow:
+                typer.secho(
+                    f"  refusing {event.repo}#{event.pr}: no GITHUB_TOKEN, so a review cannot be posted "
+                    "(start with --shadow to compose reviews without writing)",
+                    fg=typer.colors.YELLOW,
+                )
+                return "refused: no token"
         if shadow:
             from vigil.shadow.forge import ShadowForge
 
             forge = ShadowForge(forge)
-        wired = build_run(
-            settings=settings,
-            trigger=Trigger(
-                kind="webhook",
-                repo=fixture.repo,
-                pr=fixture.pr,
-                head_sha=event.head_sha,
-                mode=mode,  # type: ignore[arg-type]
-            ),
-            deps=ToolDeps(forge=forge),
-            trace_path=home / "traces" / f"webhook-{event.pr}-{event.head_sha[:8]}.jsonl",
-            # Unattended: a redelivered webhook must not review the same head twice.
-            durable=True,
-        )
+        try:
+            wired = build_run(
+                settings=settings,
+                trigger=Trigger(
+                    kind="webhook",
+                    repo=repo,
+                    pr=pr,
+                    head_sha=event.head_sha,
+                    mode=mode,  # type: ignore[arg-type]
+                ),
+                deps=ToolDeps(forge=forge),
+                trace_path=home / "traces" / f"webhook-{event.pr}-{event.head_sha[:8]}.jsonl",
+                # Unattended: a redelivered webhook must not review the same head twice.
+                durable=True,
+            )
+        except RunAlreadyRecorded as exc:
+            typer.secho(f"  skipping: {exc}", fg=typer.colors.YELLOW)
+            return "skipped: already reviewed"
         summary = await wired.drive()
         n = len(wired.ctx.state.findings)
         typer.secho(
@@ -1068,11 +1279,18 @@ def serve_webhook(
             f"  {event.action:<12} {event.repo}#{event.pr} {event.head_sha[:8]}",
             fg=typer.colors.CYAN,
         )
-        task = _asyncio.ensure_future(review(event))
+        # Under the concurrency cap (VIGIL_MAX_CONCURRENT_RUNS); the queue bound was checked at admission.
+        task = _asyncio.ensure_future(admission.run(lambda: review(event)))
         in_flight.add(task)
         task.add_done_callback(in_flight.discard)
 
-    app = create_webhook_app(secret=secret, on_event=on_event)
+    app = create_webhook_app(
+        secret=secret,
+        on_event=on_event,
+        previous_secret=previous_secret,
+        max_bytes=int(getattr(settings, "webhook_max_bytes", 1_000_000) or 1_000_000),
+        admission=admission,
+    )
     typer.secho(
         f"webhook on http://{host}:{port}/webhook  (armed: {bool(secret)})",
         fg=typer.colors.GREEN if secret else typer.colors.YELLOW,

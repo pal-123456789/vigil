@@ -70,10 +70,15 @@ class DockerSandbox:
         image: str = DEFAULT_IMAGE,
         root: Path | None = None,
         name: str = "vigil-sbx",
+        resources: dict[str, Any] | None = None,
     ) -> None:
+        from vigil.sandbox.base import resource_limits
+
         self.image = image
         self.root = Path(root) if root is not None else Path("/tmp")
         self.name = name
+        #: memory / swap / cpus / pids, lower-only against CONTAINER_FLAGS (sandbox.base.resource_limits).
+        self.resources = resources or resource_limits(None)
         self._started = False
         self._closed = False
         self._image_digest = ""
@@ -85,9 +90,9 @@ class DockerSandbox:
         return SandboxCaps(
             kind=self.kind,
             network=str(CONTAINER_FLAGS["network"]),
-            memory_mb=768,
-            cpus=float(CONTAINER_FLAGS["cpus"]),
-            pids=int(CONTAINER_FLAGS["pids_limit"]),
+            memory_mb=int(self.resources["memory_mb"]),
+            cpus=float(self.resources["cpus"]),
+            pids=int(self.resources["pids_limit"]),
             read_only_root=bool(CONTAINER_FLAGS["read_only"]),
             user=str(CONTAINER_FLAGS["user"]),
             image=self.image,
@@ -163,13 +168,13 @@ class DockerSandbox:
             "--security-opt",
             "no-new-privileges",
             "--pids-limit",
-            str(CONTAINER_FLAGS["pids_limit"]),
+            str(self.resources["pids_limit"]),
             "--memory",
-            str(CONTAINER_FLAGS["memory"]),
+            str(self.resources["memory"]),
             "--memory-swap",
-            str(CONTAINER_FLAGS["memory_swap"]),
+            str(self.resources["memory_swap"]),
             "--cpus",
-            str(CONTAINER_FLAGS["cpus"]),
+            str(self.resources["cpus"]),
             "--init",
             # The four mounts: the tree read-only, a writable copy, an output dir, and optionally a
             # read-only dependency cache.

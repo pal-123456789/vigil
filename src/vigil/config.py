@@ -281,10 +281,6 @@ class Settings(BaseModel):
     fixed_clock: bool = False
     log_level: str = "INFO"
     chaos: str = ""
-    in_container: bool = False
-    profile: Literal["local", "playground"] = "local"
-    public_url: str | None = None
-    commit_email: str | None = None
 
     # -- LLM: Adaption (OpenAI-compatible), MOD-00 §12 D5/D5b --------------- #
     adaption_api_key: OptionalSecret = Field(default=None, validation_alias="ADAPTION_API_KEY")
@@ -297,17 +293,9 @@ class Settings(BaseModel):
 
     # -- forge ------------------------------------------------------------- #
     github_token: OptionalSecret = Field(default=None, validation_alias="GITHUB_TOKEN")
-    github_app_id: int | None = Field(default=None, validation_alias="GITHUB_APP_ID")
-    github_app_client_id: str | None = Field(default=None, validation_alias="GITHUB_APP_CLIENT_ID")
-    github_app_private_key_path: PathField | None = Field(
-        default=None, validation_alias="GITHUB_APP_PRIVATE_KEY_PATH"
-    )
     github_webhook_secret: OptionalSecret = Field(default=None, validation_alias="GITHUB_WEBHOOK_SECRET")
     webhook_secret_previous: OptionalSecret = None
-    bot_login: str | None = None
     allowed_repos: CsvList = ()
-    public_mc: bool = False
-    webhook_ip_allowlist: bool = False
 
     # -- server / admission (MOD-04 §9.1) ---------------------------------- #
     monitor_port: int = 8700
@@ -330,7 +318,6 @@ class Settings(BaseModel):
     max_comments: int = 12
     max_pushes: int = 1
     max_wall_s: int = 600
-    wall_grace_s: int = 60
     kill_grace_s: int = 5
     max_parallel: int = 4
     max_concurrent_runs: int = 1
@@ -345,13 +332,11 @@ class Settings(BaseModel):
     durability: Literal["process", "power"] = "process"
     lease_s: int = 10
     lease_renew_s: int = 2
-    heartbeat_s: float = 1.0
     compensation_timeout_s: int = 10
 
     # -- sandbox (MOD-00 §9 LOW-RAM profile, MOD-08 §12) ------------------- #
     sandbox: Literal["auto", "docker", "process"] = "auto"
     docker_image: str = "vigil/sandbox-py:0.1"
-    pool_size: int = 1
     sandbox_memory: str = "768m"
     sandbox_memory_swap: str = "1g"
     sandbox_cpus: int = 2
@@ -361,18 +346,8 @@ class Settings(BaseModel):
     gather_max_files: int = 300
     gather_max_changed_lines: int = 20_000
     gather_context_tokens: int = GATHER_CONTEXT_TOKENS_CEILING
-    gather_max_fragments: int = 64
-    gather_body_kb: int = 8
-    gather_comment_kb: int = 2
     gather_ci_job_kb: int = 6
-    gather_max_comments: int = GATHER_MAX_COMMENTS_CEILING
-    gather_max_commits: int = 30
     gather_max_ci_jobs: int = 3
-    fetch_enabled: bool = True
-    fetch_max: int = 3
-    fetch_max_kb: int = 512
-    fetch_timeout_s: int = 15
-    fake_web_root: PathField = Field(default_factory=lambda: Path("fixtures/web"))
     estimate_bytes_per_token: float = 2.0
 
     # ------------------------------------------------------------------ #
@@ -404,7 +379,6 @@ class Settings(BaseModel):
         return {
             "mode": self.mode,
             "forge": self.forge,
-            "profile": self.profile,
             "fixed_clock": self.fixed_clock,
             "budget_usd": self.budget_usd,
             "daily_budget_usd": self.daily_budget_usd,
@@ -431,70 +405,18 @@ def _host_of(url: str) -> str:
     return text.split("/", 1)[0].split("@")[-1]
 
 
-#: Settings that are DECLARED (they parse, validate and appear in the spec) but that no code reads yet.
-#: Setting one changes nothing, and the README says so. It is a list rather than a comment because
-#: tests/unit/test_settings_are_consumed.py recomputes the real set from the source: a new setting that
-#: nothing reads, or a reserved one that gets wired without leaving this list, fails the suite. Until
-#: 29 Nov the count was 51 of 82, and three of them were operator-facing knobs that silently did
-#: nothing (VIGIL_BUDGET_USD, VIGIL_DAILY_BUDGET_USD, VIGIL_MONITOR_PORT) -- those are wired now.
-RESERVED_SETTINGS: frozenset[str] = frozenset(
-    {
-        # deployment / identity, for the GitHub App build (the token build needs none of these)
-        "log_level",
-        "in_container",
-        "profile",
-        "public_url",
-        "commit_email",
-        "bot_login",
-        "github_app_id",
-        "github_app_client_id",
-        "github_app_private_key_path",
-        # the webhook server reads its secret from the variable named by --secret-var instead
-        "github_webhook_secret",
-        "webhook_secret_previous",
-        "allowed_repos",
-        "public_mc",
-        "webhook_ip_allowlist",
-        "queue_max",
-        "webhook_max_bytes",
-        "rate_user_per_hour",
-        "rate_user_per_day",
-        "rate_repo_per_hour",
-        # scheduling and leases for a multi-run service
-        "min_run_usd",
-        "wall_grace_s",
-        "kill_grace_s",
-        "max_concurrent_runs",
-        "reserve_tool_calls",
-        "lease_renew_s",
-        "heartbeat_s",
-        "pool_size",
-        # the container's limits are pinned hardening constants (sandbox/docker.py), not tunable
-        "sandbox_memory",
-        "sandbox_memory_swap",
-        "sandbox_cpus",
-        "sandbox_pids_limit",
-        # context gathering beyond the diff and CI (comments, commits, linked docs, web fetch)
-        "gather_max_files",
-        "gather_max_changed_lines",
-        "gather_context_tokens",
-        "gather_max_fragments",
-        "gather_body_kb",
-        "gather_comment_kb",
-        "gather_ci_job_kb",
-        "gather_max_comments",
-        "gather_max_commits",
-        "gather_max_ci_jobs",
-        "fetch_enabled",
-        "fetch_max",
-        "fetch_max_kb",
-        "fetch_timeout_s",
-        "fake_web_root",
-        # model routing and estimation not yet used
-        "model_deep",
-        "estimate_bytes_per_token",
-    }
-)
+#: Settings that are DECLARED but read by no code. EMPTY, and kept that way by a test:
+#: tests/unit/test_settings_are_consumed.py recomputes the unread set from the source on every run, so a
+#: setting that nothing reads cannot be added (or left behind) without failing the suite.
+#:
+#: History, because the number is the point: on 29 Nov 51 of 82 settings were read by nothing. Three were
+#: knobs an operator would turn (VIGIL_BUDGET_USD, VIGIL_DAILY_BUDGET_USD, VIGIL_MONITOR_PORT). By the end
+#: of that day 26 more were wired to real behaviour (webhook secret rotation, allow-list, rate limits,
+#: queue and concurrency bounds, body size, leases, the reserve, kill grace, sandbox limits, gather caps,
+#: the model's context budget, the deep-model route, the log level), and the 22 that described features
+#: this product will never have (a GitHub App identity, a public dashboard, web fetching, a sandbox pool,
+#: commits) were REMOVED rather than left to look configurable.
+RESERVED_SETTINGS: frozenset[str] = frozenset()
 
 
 # --------------------------------------------------------------------------- #
@@ -1057,7 +979,7 @@ def _ceiling(settings: Settings, source: str) -> float | None:
     if source in _CEILING_CONSTANTS:
         return _CEILING_CONSTANTS[source]
     if source == "gather_max_comments_ceiling":
-        return float(min(GATHER_MAX_COMMENTS_CEILING, settings.gather_max_comments))
+        return float(GATHER_MAX_COMMENTS_CEILING)
     if source == "gather_context_tokens_ceiling":
         return float(min(GATHER_CONTEXT_TOKENS_CEILING, settings.gather_context_tokens))
     value = getattr(settings, source, None)

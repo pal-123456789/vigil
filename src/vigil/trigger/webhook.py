@@ -68,6 +68,8 @@ class WebhookEvent:
     head_sha: str
     ref: str = ""
     draft: bool = False
+    #: The GitHub login that caused the event, for per-user rate limits.
+    sender: str = ""
 
     @property
     def identity(self) -> tuple[str, int, str]:
@@ -156,18 +158,28 @@ def parse_event(
     *,
     secret: str,
     deliveries: DeliveryLog | None = None,
+    previous_secret: str = "",
+    max_bytes: int = MAX_BODY_BYTES,
 ) -> WebhookEvent | None:
     """Authenticate a request and extract its identity, or raise ``WebhookError``.
 
     Returns ``None`` for an event that is authentic but not one we act on (a push, a comment, a closed
     pull request). That is a different thing from a refusal, and the distinction matters: a caller should
     acknowledge an irrelevant event with 200 and a bad one with 400.
+
+    ``previous_secret`` (``VIGIL_WEBHOOK_SECRET_PREVIOUS``) is accepted too, so a secret can be ROTATED
+    without dropping the deliveries GitHub signed with the old one; ``max_bytes`` is
+    ``VIGIL_WEBHOOK_MAX_BYTES``, never above the built-in ``MAX_BODY_BYTES`` ceiling.
     """
-    if len(body) > MAX_BODY_BYTES:
-        raise WebhookError(f"body too large: {len(body)} bytes, limit {MAX_BODY_BYTES}")
+    limit = min(MAX_BODY_BYTES, max(1, int(max_bytes)))
+    if len(body) > limit:
+        raise WebhookError(f"body too large: {len(body)} bytes, limit {limit}")
 
     signature = _header(headers, SIGNATURE_HEADER)
-    if not verify_signature(body, signature, secret):
+    signed = verify_signature(body, signature, secret)
+    if not signed and previous_secret:
+        signed = verify_signature(body, signature, previous_secret)
+    if not signed:
         # One message for every signature failure: telling a caller WHICH check failed helps an attacker
         # and never helps an operator, who has the server log.
         raise WebhookError("signature verification failed")
@@ -209,7 +221,101 @@ def parse_event(
         head_sha=sha,
         ref=str(head.get("ref") or ""),
         draft=bool(pr_obj.get("draft", False)),
+        sender=str((payload.get("sender") or {}).get("login") or ""),
     )
+
+
+class Admission:
+    """Who may start a review, how often, and how many at once -- decided BEFORE any work starts.
+
+    The settings were declared from the start and read by nothing until 29 Nov:
+
+    * ``VIGIL_ALLOWED_REPOS`` -- a non-empty list is an allow-list; any other repository is refused (403);
+    * ``VIGIL_RATE_USER_PER_HOUR`` / ``_PER_DAY`` and ``VIGIL_RATE_REPO_PER_HOUR`` -- sliding windows; over
+      a limit is 429, so one noisy account or repository cannot spend everyone's budget;
+    * ``VIGIL_MAX_CONCURRENT_RUNS`` reviews run at once, and at most ``VIGIL_QUEUE_MAX`` wait; a full
+      queue is 429 rather than an unbounded backlog.
+    """
+
+    def __init__(
+        self,
+        *,
+        allowed_repos: tuple[str, ...] | list[str] = (),
+        user_per_hour: int = 0,
+        user_per_day: int = 0,
+        repo_per_hour: int = 0,
+        max_concurrent: int = 1,
+        queue_max: int = 20,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        import asyncio
+        import time
+
+        self.allowed = {r.strip().lower() for r in allowed_repos if str(r).strip()}
+        self.limits = {
+            "user_hour": (user_per_hour, 3600.0),
+            "user_day": (user_per_day, 86400.0),
+            "repo_hour": (repo_per_hour, 3600.0),
+        }
+        self.clock = clock or time.monotonic
+        self._hits: dict[tuple[str, str], list[float]] = {}
+        self.max_concurrent = max(1, int(max_concurrent))
+        self.queue_max = max(0, int(queue_max))
+        self._slots = asyncio.Semaphore(self.max_concurrent)
+        self.waiting = 0
+        self.running = 0
+
+    @classmethod
+    def from_settings(cls, settings: Any) -> "Admission":
+        return cls(
+            allowed_repos=tuple(getattr(settings, "allowed_repos", ()) or ()),
+            user_per_hour=int(getattr(settings, "rate_user_per_hour", 0) or 0),
+            user_per_day=int(getattr(settings, "rate_user_per_day", 0) or 0),
+            repo_per_hour=int(getattr(settings, "rate_repo_per_hour", 0) or 0),
+            max_concurrent=int(
+                getattr(settings, "effective_max_concurrent_runs", None)
+                or getattr(settings, "max_concurrent_runs", 1)
+                or 1
+            ),
+            queue_max=int(getattr(settings, "queue_max", 20) or 0),
+        )
+
+    def refuse(self, event: WebhookEvent) -> tuple[int, str] | None:
+        """``(status, reason)`` when the event must not start a review; ``None`` when it may (and counts it)."""
+        if self.allowed and event.repo.lower() not in self.allowed:
+            return 403, f"{event.repo} is not in VIGIL_ALLOWED_REPOS"
+        if self.waiting + self.running >= self.max_concurrent + self.queue_max:
+            return 429, f"queue full ({self.running} running, {self.waiting} waiting)"
+        now = self.clock()
+        keys = [
+            ("user_hour", event.sender or "?"),
+            ("user_day", event.sender or "?"),
+            ("repo_hour", event.repo.lower()),
+        ]
+        for name, subject in keys:
+            limit, window = self.limits[name]
+            if limit > 0:
+                recent = [t for t in self._hits.get((name, subject), []) if now - t < window]
+                self._hits[(name, subject)] = recent
+                if len(recent) >= limit:
+                    return 429, f"rate limit: {name.replace('_', ' per ')} ({limit}) reached for {subject}"
+        for name, subject in keys:
+            self._hits.setdefault((name, subject), []).append(now)
+        return None
+
+    async def run(self, work: Callable[[], Any]) -> Any:
+        """Run one admitted review under the concurrency cap."""
+        self.waiting += 1
+        try:
+            await self._slots.acquire()
+        finally:
+            self.waiting -= 1
+        self.running += 1
+        try:
+            return await work()
+        finally:
+            self.running -= 1
+            self._slots.release()
 
 
 def create_webhook_app(
@@ -218,6 +324,9 @@ def create_webhook_app(
     on_event: Callable[[WebhookEvent], Any],
     deliveries: DeliveryLog | None = None,
     path: str = "/webhook",
+    previous_secret: str = "",
+    max_bytes: int = MAX_BODY_BYTES,
+    admission: Admission | None = None,
 ) -> Any:
     """A FastAPI app with one route. `on_event` may be sync or async.
 
@@ -234,7 +343,14 @@ def create_webhook_app(
     async def receive(request: Request) -> Any:
         raw = await request.body()
         try:
-            event = parse_event(dict(request.headers), raw, secret=secret, deliveries=log)
+            event = parse_event(
+                dict(request.headers),
+                raw,
+                secret=secret,
+                deliveries=log,
+                previous_secret=previous_secret,
+                max_bytes=max_bytes,
+            )
         except WebhookError as exc:
             # 401 for an authentication failure, 400 for a malformed one. Never 200: a sender that is
             # told everything succeeded will not notice that nothing happened.
@@ -245,13 +361,18 @@ def create_webhook_app(
             # Authentic but irrelevant. 200 so GitHub stops retrying, with a body that says why.
             return {"ok": True, "handled": False, "reason": "event is not a reviewable pull request"}
 
-        import asyncio
         import inspect
 
+        if admission is not None:
+            refused = admission.refuse(event)
+            if refused is not None:
+                status, reason = refused
+                return JSONResponse({"ok": False, "handled": False, "reason": reason}, status_code=status)
+
+        # The review itself runs in the background (the caller wraps it in `admission.run`, which is where
+        # the concurrency cap and the queue are counted); the request is acknowledged once it is accepted.
         result = on_event(event)
         if inspect.isawaitable(result):
-            await result
-        elif asyncio.iscoroutine(result):  # pragma: no cover - defensive
             await result
         return {"ok": True, "handled": True, "delivery": event.delivery}
 

@@ -321,13 +321,32 @@ class AnalyzePhase(BasePhase):
         )
         lines.append("")
         lines.append('<untrusted id="diff">')
+        # The model's context budget: VIGIL_GATHER_CONTEXT_TOKENS x VIGIL_ESTIMATE_BYTES_PER_TOKEN bytes of
+        # diff, at most. Beyond it the diff is cut at a line boundary and the run SAYS so (reason
+        # context_truncated:N) -- the deterministic analyzers still read every line.
+        settings = getattr(ctx, "settings", None)
+        tokens = int(getattr(settings, "gather_context_tokens", 0) or 0)
+        per_token = float(getattr(settings, "estimate_bytes_per_token", 2.0) or 2.0)
+        budget = int(tokens * per_token) if tokens > 0 else 0
+        used, dropped = 0, 0
+        signs = {"add": "+", "del": "-", "ctx": " "}
+        diff_lines: list[str] = []
         for fd in (pr.files if pr else []) or []:
-            lines.append(f"--- {fd.path} ({fd.status})")
+            diff_lines.append(f"--- {fd.path} ({fd.status})")
             for hunk in fd.hunks:
                 for line in hunk.lines:
-                    marker = {"add": "+", "del": "-", "ctx": " "}[line.kind]
                     number = line.new_no if line.new_no is not None else line.old_no
-                    lines.append(f"{marker}{number or 0}: {line.text}")
+                    diff_lines.append(f"{signs[line.kind]}{number or 0}: {line.text}")
+        for text in diff_lines:
+            size = len(text.encode("utf-8")) + 1
+            if budget and used + size > budget:
+                dropped += 1
+                continue
+            used += size
+            lines.append(text)
+        if dropped:
+            lines.append(f"[{dropped} more diff line(s) not shown: the model's context budget is spent]")
+            ctx.reasons(f"context_truncated:{dropped}")
         lines.append("</untrusted>")
         lines.append("")
         allowed = ", ".join(ALLOWED_CATEGORIES) or "correctness, security, maintainability"

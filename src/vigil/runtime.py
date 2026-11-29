@@ -138,6 +138,9 @@ class RunContext:
         #: WRITE tools a kill cancelled while their request was in flight: the forge may or may not
         #: have acted. The abort path reconciles these (by marker) instead of assuming nothing happened.
         self.uncertain_writes: list[str] = []
+        #: True for a run continued by ``vigil resume``: an in-doubt (pending) effect left by the crashed
+        #: attempt is then reconciled with the forge instead of refused.
+        self.resuming = False
 
     def note_effect(self, tool: str, **data: Any) -> None:
         """Remember an external effect the moment the forge confirms it.
@@ -341,10 +344,16 @@ class RunContext:
 
         GATHER used two hard-coded constants, so both the setting and the file were ignored.
         """
-        files = [100, getattr(self.settings, "max_files", None), self._cfg_int("triggers", "max_files")]
+        files = [
+            100,
+            getattr(self.settings, "max_files", None),
+            getattr(self.settings, "gather_max_files", None),
+            self._cfg_int("triggers", "max_files"),
+        ]
         lines = [
             2_000,
             getattr(self.settings, "max_changed_lines", None),
+            getattr(self.settings, "gather_max_changed_lines", None),
             self._cfg_int("triggers", "max_changed_lines"),
         ]
         return (

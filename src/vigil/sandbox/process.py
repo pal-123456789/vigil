@@ -462,12 +462,15 @@ def image_present(image: str) -> bool:
     return proc.returncode == 0
 
 
-def select_sandbox(*, root: Path | None = None, image: str = "vigil/sandbox-py:0.1") -> tuple[Any, str]:
+def select_sandbox(
+    *, root: Path | None = None, image: str = "vigil/sandbox-py:0.1", settings: Any = None
+) -> tuple[Any, str]:
     """Pick the best available sandbox. Returns ``(sandbox, why)``.
 
     The reason string is what goes in the trace when the answer is a downgrade, so the choice is
-    never silent.
+    never silent. ``settings`` may LOWER the container's resources (``VIGIL_SANDBOX_*``), never raise them.
     """
+    from vigil.sandbox.base import resource_limits
     from vigil.sandbox.docker import DockerSandbox
 
     if not docker_available():
@@ -476,7 +479,7 @@ def select_sandbox(*, root: Path | None = None, image: str = "vigil/sandbox-py:0
         # Deliberately does NOT pull. The image is built by `make sandbox-image`, and a hot-path
         # pull would turn a missing image into an unbounded network wait.
         return ProcessSandbox(root=root), "image_missing"
-    return DockerSandbox(image=image, root=root), "ok"
+    return DockerSandbox(image=image, root=root, resources=resource_limits(settings)), "ok"
 
 
 __all__ = [

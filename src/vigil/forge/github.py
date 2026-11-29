@@ -54,8 +54,14 @@ class GitHubForge:
         timeout_s: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
         user_agent: str = "vigil-review-agent",
+        ci_job_kb: int = 6,
+        max_ci_jobs: int = 3,
     ) -> None:
         self._token = token or None
+        #: VIGIL_GATHER_CI_JOB_KB / VIGIL_GATHER_MAX_CI_JOBS: how much of each failed check's output, and how
+        #: many failed checks, reach the run. CI output is untrusted text: it is bounded before anything reads it.
+        self.ci_job_bytes = max(256, int(ci_job_kb) * 1024)
+        self.max_ci_jobs = max(0, int(max_ci_jobs))
         self.api_url = api_url.rstrip("/")
         self.timeout_s = timeout_s
         self._transport = transport
@@ -241,14 +247,16 @@ class GitHubForge:
             conclusion = str(run.get("conclusion") or "")
             if conclusion in ("failure", "timed_out", "cancelled", "action_required"):
                 states.append("failure")
-                failed.append(
-                    CIJob(
-                        id=int(run.get("id") or i + 1),
-                        name=str(run.get("name") or f"check{i + 1}"),
-                        failed_step=None,
-                        log_tail=str((run.get("output") or {}).get("summary") or "")[:2_000],
+                if len(failed) < self.max_ci_jobs:
+                    summary = str((run.get("output") or {}).get("summary") or "").encode("utf-8")
+                    failed.append(
+                        CIJob(
+                            id=int(run.get("id") or i + 1),
+                            name=str(run.get("name") or f"check{i + 1}"),
+                            failed_step=None,
+                            log_tail=summary[-self.ci_job_bytes :].decode("utf-8", "ignore"),
+                        )
                     )
-                )
             elif conclusion in ("success", "neutral", "skipped"):
                 states.append("success")
         if "failure" in states or "error" in states:
@@ -287,6 +295,23 @@ class GitHubForge:
         for rid in found:
             self._review_pr[rid] = (repo, int(pr))
         return found
+
+    async def list_open_prs(self, repo: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        """The open pull requests, most recently updated first, in the shape the watcher reads."""
+        items = await self._pages(
+            f"{self._split(repo)}/pulls", {"state": "open", "sort": "updated", "direction": "desc"}
+        )
+        return [
+            {
+                "repository": {"full_name": repo},
+                "number": int(item.get("number") or 0),
+                "head": {"sha": str((item.get("head") or {}).get("sha", ""))},
+                "draft": bool(item.get("draft", False)),
+                "title": str(item.get("title") or ""),
+            }
+            for item in items[: max(0, int(limit))]
+            if isinstance(item, dict)
+        ]
 
     # -- the review transaction ------------------------------------------------
     async def create_pending_review(self, draft: Any) -> Any:
@@ -393,6 +418,17 @@ class GitHubForge:
         raise PermanentError("forge", None, "Vigil never opens pull requests")
 
 
+class GitHubRepoWatch:
+    """The watcher's one-method, read-only view of ONE repository on GitHub (``vigil watch --repo``)."""
+
+    def __init__(self, forge: GitHubForge, repo: str) -> None:
+        self.forge = forge
+        self.repo = repo
+
+    async def list_pull_requests(self) -> list[dict[str, Any]]:
+        return await self.forge.list_open_prs(self.repo)
+
+
 def _ci(state: str, failed: list[Any] | None = None) -> Any:
     from vigil.models import CIState
 
@@ -408,7 +444,20 @@ def github_forge_from_settings(
     secret = getattr(settings, "github_token", None)
     token = secret.get_secret_value() if hasattr(secret, "get_secret_value") else (secret or None)
     api = os.environ.get("GITHUB_API_URL") or DEFAULT_API
-    return GitHubForge(token=token or None, api_url=api, transport=transport)
+    return GitHubForge(
+        token=token or None,
+        api_url=api,
+        transport=transport,
+        ci_job_kb=int(getattr(settings, "gather_ci_job_kb", 6) or 6),
+        max_ci_jobs=int(getattr(settings, "gather_max_ci_jobs", 3) or 3),
+    )
 
 
-__all__ = ["DEFAULT_API", "REVIEW_EVENT", "STATUS_CONTEXT", "GitHubForge", "github_forge_from_settings"]
+__all__ = [
+    "DEFAULT_API",
+    "REVIEW_EVENT",
+    "STATUS_CONTEXT",
+    "GitHubForge",
+    "GitHubRepoWatch",
+    "github_forge_from_settings",
+]

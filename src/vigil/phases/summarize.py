@@ -55,12 +55,14 @@ class SummarizePhase(BasePhase):
                 "body": body,
                 "comments": len(state.findings),
                 "accept_heads": [pr.head.sha] if pr is not None else [],
+                "event": "COMMENT",
             },
             rationale="submit the staged review for this head revision",
             plan_step="S7",
         )
         out = await ctx.dispatch(call)
-        if out.status != "ok":
+        # `skipped`: a resumed run's previous attempt already submitted this review (effects ledger).
+        if out.status not in ("ok", "skipped"):
             ctx.reasons(f"submit_review:{out.status}")
             return self.ok({"review": None})
         ctx.record(

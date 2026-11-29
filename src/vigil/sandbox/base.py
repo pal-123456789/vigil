@@ -34,6 +34,56 @@ CONTAINER_FLAGS: dict[str, Any] = {
 #: The digest recorded as `flags_digest` in every `sandbox_spawn` event.
 FLAGS_DIGEST = sha256_hex(canon(CONTAINER_FLAGS))
 
+
+def _to_mb(value: Any) -> int | None:
+    """``"768m"`` / ``"1g"`` / ``"512"`` -> megabytes; anything unreadable -> None."""
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    unit = 1
+    if text.endswith("g"):
+        unit, text = 1024, text[:-1]
+    elif text.endswith("m"):
+        text = text[:-1]
+    try:
+        mb = int(float(text) * unit)
+    except ValueError:
+        return None
+    return mb if mb > 0 else None
+
+
+def resource_limits(settings: Any = None) -> dict[str, Any]:
+    """The container's resource limits: the pinned values, LOWERED by ``VIGIL_SANDBOX_*``, never raised.
+
+    ``CONTAINER_FLAGS`` is the hardening ceiling. An operator on a small machine may give the tests less
+    memory, fewer CPUs or fewer processes; nothing an operator sets can give them more. (These settings
+    were declared and read by nothing until 29 Nov.) Swap is never below memory, as docker requires.
+    """
+    pin_mem = _to_mb(CONTAINER_FLAGS["memory"]) or 768
+    pin_swap = _to_mb(CONTAINER_FLAGS["memory_swap"]) or 1024
+    pin_cpus = float(CONTAINER_FLAGS["cpus"])
+    pin_pids = int(CONTAINER_FLAGS["pids_limit"])
+    mem = min(pin_mem, _to_mb(getattr(settings, "sandbox_memory", None)) or pin_mem)
+    swap = max(mem, min(pin_swap, _to_mb(getattr(settings, "sandbox_memory_swap", None)) or pin_swap))
+    try:
+        cpus = float(getattr(settings, "sandbox_cpus", pin_cpus) or pin_cpus)
+    except (TypeError, ValueError):
+        cpus = pin_cpus
+    try:
+        pids = int(getattr(settings, "sandbox_pids_limit", pin_pids) or pin_pids)
+    except (TypeError, ValueError):
+        pids = pin_pids
+    chosen_cpus = min(pin_cpus, cpus) if cpus > 0 else pin_cpus
+    return {
+        # Unchanged values keep their pinned spelling, so the default command line is byte-identical.
+        "memory": CONTAINER_FLAGS["memory"] if mem == pin_mem else f"{mem}m",
+        "memory_mb": mem,
+        "memory_swap": CONTAINER_FLAGS["memory_swap"] if swap == pin_swap else f"{swap}m",
+        "cpus": int(chosen_cpus) if float(chosen_cpus).is_integer() else chosen_cpus,
+        "pids_limit": max(16, min(pin_pids, pids)),
+    }
+
+
 #: Where the mounts live inside the box.
 TREE_RO = "/w"  # the head revision, read-only
 RW = "/rw"  # a writable copy, where a patch is applied

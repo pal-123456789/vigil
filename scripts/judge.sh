@@ -17,6 +17,23 @@ SHA="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 FAILURES=0
 PASSES=0
 
+# THE JUDGE RUNS IN ITS OWN VIGIL HOME. Check 8 presses the dashboard's kill-all, and with no run in
+# that process the route falls back to the STOP latch -- which, against the real ~/.vigil, outlived the
+# judge: every later `vigil run` and `vigil watch` on the machine stopped at once, and a SECOND
+# `make judge` failed its own test step because of the first one's latch (found 29 Nov). A verdict
+# command must leave the machine exactly as it found it.
+REAL_VIGIL_HOME="${VIGIL_HOME:-$HOME/.vigil}"
+real_latch() { if [ -e "$REAL_VIGIL_HOME/STOP" ]; then echo present; else echo absent; fi; }
+REAL_LATCH_BEFORE="$(real_latch)"
+VIGIL_HOME="$(mktemp -d "${TMPDIR:-/tmp}/vigil-judge-home.XXXXXX")"
+export VIGIL_HOME
+trap 'rm -rf "$VIGIL_HOME"' EXIT
+if [ "$REAL_LATCH_BEFORE" = "present" ]; then
+  printf '  note: %s/STOP exists (a latch from before this run); the judge does not use or remove it.\n' \
+    "$REAL_VIGIL_HOME"
+  printf '        `vigil clear-latch` removes it.\n'
+fi
+
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok()   { printf '  \033[32mPASS\033[0m  %s\n' "$*"; PASSES=$((PASSES + 1)); }
 bad()  { printf '  \033[31mFAIL\033[0m  %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
@@ -199,8 +216,16 @@ printf 'no-intent=%s cross-origin=%s with-intent=%s\n' "$NOINTENT" "$CROSSORIGIN
                         || bad "a kill with no intent header returned $NOINTENT, wanted 403"
 [ "$CROSSORIGIN" = "403" ] && ok "a cross-origin read is refused (403)" \
                            || bad "a cross-origin read returned $CROSSORIGIN, wanted 403"
-[ "$WITHINTENT" = "200" ] && ok "a kill with the intent header is accepted (200)" \
-                          || bad "a kill with the intent header returned $WITHINTENT, wanted 200"
+# Accepted, latched in the judge's OWN home, and the real one untouched -- all three, or it fails.
+if [ "$WITHINTENT" != "200" ]; then
+  bad "a kill with the intent header returned $WITHINTENT, wanted 200"
+elif [ ! -e "$VIGIL_HOME/STOP" ]; then
+  bad "the kill-all was accepted but no latch was written in the judge's home"
+elif [ "$(real_latch)" != "$REAL_LATCH_BEFORE" ]; then
+  bad "the kill-all changed the real $REAL_VIGIL_HOME/STOP: the judge leaked state onto this machine"
+else
+  ok "a kill with the intent header is accepted (200), latched in an isolated home only"
+fi
 pkill -f 'vigil.cli monitor' 2>/dev/null
 sleep 1
 

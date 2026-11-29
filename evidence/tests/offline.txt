@@ -22,4 +22,4 @@ tests/monitor/test_dashboard_script.py::test_trace_only_runs_are_listed_with_the
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-1277 passed, 2 skipped, 6 deselected, 1 warning in 19.20s
+1277 passed, 2 skipped, 6 deselected, 1 warning in 21.76s

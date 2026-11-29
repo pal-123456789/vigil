@@ -173,11 +173,33 @@ def _not_in_plan(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:
     return step not in plan_tools
 
 
-def _already_denied(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
-    from vigil.util.canon import sha256_hex
+def repeat_key(tool: str, call: Any, args: Any) -> str:
+    """The identity of a call for R-REPEAT: the tool and the canonical digest of its argument VALUES.
 
-    digest = sha256_hex(repr(sorted(getattr(args, "model_dump", lambda: {})() or {}.items())))
-    return f"{spec.name}|{digest}" in (getattr(ctx, "denied_digests", None) or [])
+    The first version hashed ``sorted(args.model_dump())`` -- sorting a dict yields its KEYS, so every
+    call to a tool had the same digest whatever it asked for, and nothing ever supplied the list it
+    was compared against. The dispatcher and this rule now share this one function, so the key the
+    dispatcher records after a denial is, by construction, the key the rule looks up.
+    """
+    from vigil.util.canon import canon, sha256_hex
+
+    dump = getattr(args, "model_dump", None)
+    try:
+        values = dump(mode="json") if callable(dump) else dict(getattr(call, "args", None) or {})
+        digest = sha256_hex(canon(values))
+    except Exception:  # noqa: BLE001 - an un-canonicalisable payload gets a key that never repeats
+        digest = f"uncanonical:{id(args)}"
+    return f"{tool}|{digest}"
+
+
+def _already_denied(spec: Any, call: Any, ctx: Any, args: Any) -> bool:
+    """Row 9: the identical call was already denied in this run.
+
+    Same verdict as the first time, but a different rule id, so the trace shows a model asking again
+    for what it was refused -- the signature of a loop -- instead of a fresh, unremarkable denial.
+    """
+    seen = getattr(ctx, "denied_digests", None) or []
+    return bool(seen) and repeat_key(spec.name, call, args) in seen
 
 
 def _read_only(spec: Any, *_: Any) -> bool:
@@ -188,9 +210,12 @@ def _exec_without_sandbox(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:
     """Row 12.
 
     ``facts.sandbox_kind`` is MOD-08's SandboxCaps, not a PolicyFacts field, so the value is read
-    from the typed context first and only then from PolicyFacts. Defaulting to "docker" would make
-    this rule unreachable, which is the wrong direction for a DENY guard: the default here is the
-    safe one, so an absent fact is treated as "no sandbox".
+    from the typed context first and only then from PolicyFacts.
+
+    This docstring always SAID an absent fact means "no sandbox". The code compared ``str(kind) ==
+    "none"``, so an absent fact (``"None"``), a typo or an unknown kind was ALLOWED, and the context
+    defaulted to ``"docker"`` whether or not a container existed. It is now an allowlist: only a kind
+    in :data:`EXEC_SANDBOX_KINDS` may execute, and the context reports the sandbox actually attached.
     """
     if spec.capability != "EXEC":
         return False
@@ -201,7 +226,13 @@ def _exec_without_sandbox(spec: Any, call: Any, ctx: Any, *_: Any) -> bool:
         caps = getattr(ctx, "sandbox_caps", None)
         if isinstance(caps, dict):
             kind = caps.get("kind")
-    return str(kind) == "none"
+    return str(kind or "none").strip().lower() not in EXEC_SANDBOX_KINDS
+
+
+#: The sandbox kinds an EXEC call may run in. Anything else -- "none", an unknown name, an absent
+#: fact -- is denied by R-EXEC-NOSANDBOX. ("process" is the documented, NOT-isolated fallback; a run
+#: using it says so in its review.)
+EXEC_SANDBOX_KINDS = frozenset({"docker", "process"})
 
 
 def _exec_ok(spec: Any, *_: Any) -> bool:
@@ -385,6 +416,7 @@ class PolicyEngine:
 
 
 __all__ = [
+    "EXEC_SANDBOX_KINDS",
     "FORBIDDEN_RE",
     "FORBIDDEN_TOOLS",
     "KNOWN_SAFE",
@@ -395,4 +427,5 @@ __all__ = [
     "RULE_ORDER",
     "PolicyEngine",
     "Rule",
+    "repeat_key",
 ]

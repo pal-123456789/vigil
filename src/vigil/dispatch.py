@@ -186,6 +186,14 @@ class Dispatcher:
             )
 
             if dec.kind == "DENY":
+                if spec is not None and args is not None:
+                    # Remember the refused call by VALUE, so R-REPEAT recognises the same request
+                    # next time. Only policy denials: a schema or registry denial never reaches it.
+                    from vigil.policy.engine import repeat_key
+
+                    noted = getattr(self.ctx, "denied_calls", None)
+                    if isinstance(noted, list):
+                        noted.append(repeat_key(spec.name, call, args))
                 self._denials += 1
                 if self._denials > self.max_denials:
                     self.ctx.cancel.fire(f"policy_denials>{self.max_denials}", "auto_anomaly")

@@ -129,6 +129,9 @@ class RunContext:
         #: External effects this run created, noted write-ahead by the tool handlers (see
         #: :meth:`note_effect`). The abort path reads it to withdraw what a kill interrupted.
         self.effects: list[dict[str, Any]] = []
+        #: Repeat keys (``policy.engine.repeat_key``) of the calls the policy engine denied in this
+        #: run. The dispatcher appends; ``policy_context`` hands them to R-REPEAT.
+        self.denied_calls: list[str] = []
 
     def note_effect(self, tool: str, **data: Any) -> None:
         """Remember an external effect the moment the forge confirms it.
@@ -299,7 +302,23 @@ class RunContext:
             reviews_on_head=int(dict(self.state.counters).get("submit_review", 0)),
             staged_reviews=int(dict(self.state.counters).get("stage_review", 0)),
             max_comments=self.comment_cap(),
+            # R-REPEAT (row 9) reads these. Nothing supplied them before, so the rule could not fire.
+            denied_digests=list(self.denied_calls),
+            # R-EXEC-NOSANDBOX (row 12) reads this. It used to default to "docker" whether or not a
+            # container existed; it is now the kind of the sandbox actually attached, or "none".
+            sandbox_kind=self._sandbox_kind(),
         )
+
+    def _sandbox_kind(self) -> str:
+        """The attached sandbox's ``caps().kind``, or ``"none"`` when there is none or it cannot say."""
+        sandbox = getattr(self.deps, "sandbox", None)
+        if sandbox is None:
+            return "none"
+        try:
+            caps = sandbox.caps() if callable(getattr(sandbox, "caps", None)) else None
+        except Exception:  # noqa: BLE001 - a sandbox that cannot describe itself is not trusted to run
+            return "none"
+        return str(getattr(caps, "kind", "none") or "none")
 
     def apply_patch(self, phase: Phase, patch: dict[str, Any]) -> RunState:
         """Apply a phase's ``PhaseOutcome.patch`` after checking the WRITABLE map.

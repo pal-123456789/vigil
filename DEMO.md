@@ -10,6 +10,8 @@
 
 ---
 
+> **The submitted video:** <https://youtu.be/3lBGtPPBf9g> (3 minutes: ten slides with narration, then one minute of live output).
+
 Everything here is a command I have run and seen work. Where a number appears, it came from a real
 run, not from an estimate.
 

@@ -9,7 +9,7 @@
 ![Policy: default DENY](https://img.shields.io/badge/policy-default%20DENY-fb7185)
 ![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-818cf8)
 
-**Track:** Developer Workflow · **Agentware 2026**
+**Track:** Developer Workflow · **Agentware 2026** · **[▶ Watch the 3-minute demo](https://youtu.be/3lBGtPPBf9g)**
 
 **▶ Browse it as a site, no clone needed: <https://pal-123456789.github.io/vigil/>**<br>
 The sealed trace, the labelled corpus, the ablation table and the tamper bench. The site recomputes the
@@ -634,7 +634,7 @@ vigil/
 ├── tests/               <!--V:tests-->1285<!--/V:tests--> tests, <!--V:test_lines-->17,671<!--/V:test_lines--> lines, offline, seconds
 │   └── trap_pack/       the official pack, byte-identical to the archive
 ├── fixtures/            the labelled corpus
-└── traces/              real runs, start to finish
+└── traces/              where your runs write their traces (not committed; the judged ones are in evidence/)
 ```
 
 ## 📜 Licence

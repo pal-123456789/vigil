@@ -38,7 +38,6 @@ flowchart LR
 | [`DEMO.md`](../DEMO.md), [`demo/`](demo/SHOTLIST.md) | What to record, and how a take is checked | `vigil demo check` (the packet), `vigil demo verify-take` (the take against its sealed trace) |
 | [`NEARMISS.md`](../NEARMISS.md) | What went wrong while building it, and what now prevents it | a dated log: entries are records, never rewritten |
 | [`site/`](../site/README.md) | The project as a website | `check_site_claims.py` forbids sentences that stopped being true; Node re-verifies the trace chain the site shows |
-| [`HANDOFF-TO-CLAUDE.md`](HANDOFF-TO-CLAUDE.md) | The engineering handoff of 28 Nov | a snapshot, kept unchanged as a record |
 
 Every relative link and heading anchor in all of these is resolved by `make docs-check`, and so is every
 figure below. A dead link fails the build.

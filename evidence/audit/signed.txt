@@ -1,6 +1,6 @@
 OK  /home/lenovo/src/vigil/evidence/audit/signed/run.jsonl
 events     57
-head       10acacb852e5784ceab2f83fe541e3dd81fbedcdbfacd007886f1d2b159173d9
+head       6966acc0a3406612eff333456db8a55430e394d68b51efd4e4427bd544718293
 sealed     yes
 signature  valid: the seal was made by the supplied public key
 key        command line

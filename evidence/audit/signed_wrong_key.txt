@@ -1,8 +1,8 @@
 BROKEN  /home/lenovo/src/vigil/evidence/audit/signed/run.jsonl
 events     57
-head       10acacb852e5784ceab2f83fe541e3dd81fbedcdbfacd007886f1d2b159173d9
+head       6966acc0a3406612eff333456db8a55430e394d68b51efd4e4427bd544718293
 sealed     yes
 signature  WRONG KEY: a different key made this seal
 key        command line
 first bad seq 56
-reason        wrong_key: the seal was made by key 4c13857173adf31b, the public key supplied is e339fe1306452028
+reason        wrong_key: the seal was made by key d8d1ed2690ed4dde, the public key supplied is 569eeaecb55c41f2
